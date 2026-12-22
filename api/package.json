@@ -1,0 +1,9 @@
+{
+  "name": "gpcdc-portal-api",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/src/functions/*.js",
+  "scripts": { "build": "tsc", "start": "func start", "test": "node --test dist/test" },
+  "dependencies": { "@azure/functions": "^4.5.0", "@supabase/supabase-js": "^2.45.0", "jose": "^5.9.0" },
+  "devDependencies": { "typescript": "^5.5.0", "@types/node": "^20.14.0" }
+}

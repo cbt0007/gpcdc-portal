@@ -1,0 +1,25 @@
+import { HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
+import { HttpError, PortalUser, requireUser } from './auth';
+
+type Handler = (req: HttpRequest, user: PortalUser, ctx: InvocationContext) => Promise<HttpResponseInit | unknown>;
+
+/** Wraps every endpoint: checks who is calling first, then turns errors into plain messages. */
+export function secured(handler: Handler) {
+  return async (req: HttpRequest, ctx: InvocationContext): Promise<HttpResponseInit> => {
+    try {
+      // Static Web Apps can overwrite the Authorization header on its way to the API, so the portal sends its token in X-Portal-Token.
+      const user = await requireUser(req.headers.get('x-portal-token') ?? req.headers.get('authorization'), req.headers.get('x-portal-account'));
+      const out = await handler(req, user, ctx);
+      if (out && typeof out === 'object' && ('status' in out || 'jsonBody' in out || 'body' in out)) return out as HttpResponseInit;
+      return { status: 200, jsonBody: out };
+    } catch (e) {
+      if (e instanceof HttpError) return { status: e.status, jsonBody: { error: e.message } };
+      ctx.error(e);
+      return { status: 500, jsonBody: { error: 'Something went wrong on our side. Try again, and tell an Admin if it keeps happening.' } };
+    }
+  };
+}
+
+export async function readJson<T>(req: HttpRequest): Promise<T> {
+  try { return (await req.json()) as T; } catch { throw new HttpError(400, 'The request was not readable.'); }
+}

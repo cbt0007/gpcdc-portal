@@ -1,0 +1,37 @@
+# Status
+
+Last updated: December 22, 2026
+
+## Built and checked
+
+| Piece | State | How it was checked |
+| --- | --- | --- |
+| Database schema: people, roles, add-on permissions, managed lists, categories, documents, processes, workflows, submissions, announcements, notifications, sync issues, audit log | Done | Run on a local PostgreSQL 16; visibility rules tested with sample staff, a manager chain and an outside board account |
+| Starting data: seven programs, starting categories, five add-on permissions, four workflows, five processes (the four forms plus profile change) | Done | Loaded on the same test database |
+| API: sign-in check on every request, role and permission lookup, first sign-in profile, bootstrap Admin | Written, compiles | Not yet run against the real tenant or Supabase project |
+| API endpoints: me, announcements (list, post, acknowledge, remove), categories, documents (list, search) | Written, compiles | Same |
+| Web app: Microsoft sign-in, Home with announcements and posting, Documents browse and search, Profile, installable | Written, builds | Same |
+| Deploy workflow for Azure Static Web Apps | Written | Not yet run |
+
+## Not built yet (Phase 1)
+
+- OneDrive connection: upload, download, bulk upload, upload sets, folder sync
+- Google Drive import
+- Admin screens: people and roles, add-on permissions, categories, custom fields, lists, storage meter
+- Outside users: invite link, account creation, sign-in screen
+- Saved views
+- Push notifications
+
+## Later phases
+
+- Phase 2: process and workflow builder screens, submitting and approving, reminders, retention,
+  reports, BambooHR and Entra sync, staff offboarding
+- Phase 3: AI search and analysis, payroll report import
+- Phase 4: church install
+
+## Known decisions baked in
+
+- Payroll permissions are given to no role by default, Admins included.
+- New announcements default to Staff only.
+- Imported files sit in an Admin-only holding area until filed.
+- A rejection cannot be saved without a reason.

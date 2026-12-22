@@ -1,1 +1,79 @@
-# gpcdc-portal
+# Greater Peace CDC Portal
+
+Back-office portal for Greater Peace Community Development Corporation. Staff sign in with their
+Microsoft work account. It installs on phones from the browser, with no app store.
+
+| Folder | What it is |
+| --- | --- |
+| `web/` | The portal people see. React, built with Vite, installable as a web app. |
+| `api/` | The portal's API (Azure Functions, built into Azure Static Web Apps). Every request is checked here. |
+| `supabase/migrations/` | The database. Run these in order in the Supabase SQL editor. |
+| `docs/` | Status and setup notes. |
+
+The browser never talks to the database or to OneDrive. Only the API does, and it checks the
+person's role and permissions first. See `docs/STATUS.md` for what is built and what comes next.
+
+## One-time setup
+
+Do these in order. Nothing here needs anyone's approval but the tenant admin's.
+
+### 1. Database (Supabase)
+1. Open the CDC's Supabase project, then the SQL editor.
+2. Run `supabase/migrations/0001_init.sql`, then `0002_seed.sql`, then `0003_api_functions.sql`.
+3. From the project's API settings, copy the **project URL** and the **service role key**.
+   The service role key goes only into the API settings in step 4. Never put it in `web/`.
+
+### 2. Microsoft sign-in (Entra)
+1. In the Entra admin center, register a new application named `GPCDC Portal`, single tenant.
+2. Add a **Single-page application** redirect URI for each address the portal runs at:
+   the Azure address from step 3, the final subdomain, and `http://localhost:5173` for local work.
+3. Copy the **tenant ID** and the **application (client) ID**.
+
+No client secret is needed for sign-in. Permissions for OneDrive and Entra profile sync are added
+later, when those phases are built.
+
+### 3. Hosting (Azure Static Web Apps)
+1. Create a Static Web App in the CDC's Azure subscription. For the deployment source choose **Other**,
+   so this repo's own workflow is used.
+2. Copy the Static Web App's **deployment token**.
+3. In this GitHub repo, under Settings, Secrets and variables, Actions:
+   - Secret `AZURE_STATIC_WEB_APPS_API_TOKEN`: the deployment token
+   - Variable `ENTRA_TENANT_ID`: the tenant ID
+   - Variable `ENTRA_CLIENT_ID`: the client ID
+
+### 4. API settings
+In the Static Web App, under Environment variables, add:
+
+| Name | Value |
+| --- | --- |
+| `ENTRA_TENANT_ID` | the tenant ID |
+| `ENTRA_CLIENT_ID` | the client ID |
+| `SUPABASE_URL` | the Supabase project URL |
+| `SUPABASE_SERVICE_KEY` | the Supabase service role key |
+| `BOOTSTRAP_ADMIN_EMAIL` | the work email of the first Admin |
+
+### 5. First sign-in
+Push to `main` (or run the Deploy portal workflow). Open the site and sign in with the bootstrap
+Admin's account. That account becomes the first Admin. Everyone else who signs in starts as a
+Viewer until an Admin gives them a role.
+
+### 6. Subdomain
+Add the subdomain as a custom domain on the Static Web App, then add the CNAME record it shows
+you at the DNS host for greaterpeacecdc.org. Add the new address as a redirect URI in step 2.
+
+## Working locally
+
+```
+cd api && cp local.settings.example.json local.settings.json   # fill in the values
+npm install && npm run build && npm start                       # needs Azure Functions Core Tools
+
+cd web && cp .env.example .env.local                             # fill in the two IDs
+npm install && npm run dev                                       # http://localhost:5173
+```
+
+## Installing for the church later
+
+Nothing in the code names the CDC. The organization name, tagline and colors are in the
+`org_settings` table, the logo and icons are in `web/public/`, and the tenant, database and
+admin are settings. A second install is a second Supabase project, a second app registration
+and a second Static Web App pointed at the same code.
