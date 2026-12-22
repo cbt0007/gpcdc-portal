@@ -16,7 +16,7 @@ Last updated: December 22, 2026
 
 ## Not built yet (Phase 1)
 
-- OneDrive connection: upload sets and folder sync (upload, download and bulk upload are built, see File storage below)
+- OneDrive folder sync (upload, download, bulk upload and upload sets are built, see File storage below)
 - Google Drive import
 - Admin screens: people and roles, add-on permissions, categories, custom fields, lists, storage meter
 - Outside users: invite link, account creation, sign-in screen
@@ -48,7 +48,8 @@ Last updated: December 22, 2026
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
 | Database change `0005_file_storage.sql` | Live in Supabase | 24 tables, all locked |
-| Upload sets (saved recurring uploads, such as the six payroll reports) | Not built | Next |
+| Upload sets: pick the files once, each is matched to its slot by name, renamed, tagged and filed. Starting sets: Payroll run (six reports) and CACFP monthly backup. Managers and above can make their own. | Built | Matching run against sample file names, including ones it should refuse to guess. Who can use and change a set run on a test database for all roles. Web app builds. Not yet clicked through against live services. |
+| Database change `0006_upload_sets.sql` | Live in Supabase | 27 tables, all locked |
 | Google Drive import | Not built | |
 | Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
 

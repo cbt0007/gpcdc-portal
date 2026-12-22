@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, Category, Doc, DuplicateError, openDocument, uploadFile } from '../api';
+import UploadSets from './UploadSets';
 
 type Job = { key: number; file: File; state: 'waiting' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string };
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
@@ -13,6 +14,7 @@ export default function Documents() {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   const [showUpload, setShowUpload] = useState(false);
+  const [showSets, setShowSets] = useState(false);
   const [target, setTarget] = useState('');
   const [tags, setTags] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -75,7 +77,11 @@ export default function Documents() {
     <>
       <h1>Documents</h1>
 
-      {uploadable.length > 0 && !showUpload && <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>}
+      {uploadable.length > 0 && !showUpload && !showSets && <div className="chips">
+        <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>
+        <button className="btn alt" onClick={() => setShowSets(true)}>Upload a set</button>
+      </div>}
+      {showSets && <UploadSets categories={cats} onClose={() => setShowSets(false)} onUploaded={() => { loadDocs(); loadCats(); }} />}
       {showUpload && (
         <div className="card form">
           <b>Upload files</b>

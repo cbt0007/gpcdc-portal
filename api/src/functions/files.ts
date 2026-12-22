@@ -3,7 +3,7 @@ import { HttpError } from '../lib/auth';
 import { db } from '../lib/db';
 import * as graph from '../lib/graph';
 import { readJson, secured } from '../lib/http';
-import { chunkProblem, cleanFileName, cleanTags, disposition, maxUploadBytes } from '../lib/uploads';
+import { chunkProblem, cleanFileName, cleanTags, disposition, maxUploadBytes, slotFileName } from '../lib/uploads';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idParam = (v: string | undefined) => { if (!v || !UUID.test(v)) throw new HttpError(404, 'Not found.'); return v; };
@@ -13,11 +13,31 @@ const storageDown = (e: unknown) => e instanceof graph.GraphError
 // POST /api/uploads: start an upload. The file itself follows in pieces.
 app.http('uploads-start', { methods: ['POST'], authLevel: 'anonymous', route: 'uploads', handler: secured(async (req, user, ctx) => {
   const b = await readJson<{ name?: string; size?: number; category_id?: string; sha256?: string; mime_type?: string;
-    tags?: unknown; expires_on?: string | null; allow_duplicate?: boolean }>(req);
-  const name = cleanFileName(b.name), size = Number(b.size);
+    tags?: unknown; expires_on?: string | null; allow_duplicate?: boolean; run_id?: string; slot_id?: string }>(req);
+  let name = cleanFileName(b.name), tags = cleanTags(b.tags);
+  const size = Number(b.size);
   if (!name) throw new HttpError(400, 'The file needs a name.');
   if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, 'That file is empty.');
   if (size > maxUploadBytes()) throw new HttpError(413, `That file is too large. The limit is ${Math.round(maxUploadBytes() / 1048576)} MB.`);
+
+  // Part of an upload set: the slot decides the category, the name and the tags. The browser does not get a say.
+  let runId: string | null = null, slotId: string | null = null;
+  if (b.run_id || b.slot_id) {
+    if (!b.run_id || !b.slot_id || !UUID.test(b.run_id) || !UUID.test(b.slot_id)) throw new HttpError(400, 'That upload set file was not readable.');
+    const run = await db().from('upload_set_runs').select('id, set_id, period_label').eq('id', b.run_id).eq('run_by', user.id).maybeSingle();
+    if (run.error) throw run.error;
+    if (!run.data) throw new HttpError(404, 'That upload was not found. Start the set again.');
+    const slot = await db().from('upload_set_slots').select('id, label, category_id, tags, name_pattern').eq('id', b.slot_id).eq('set_id', run.data.set_id).maybeSingle();
+    if (slot.error) throw slot.error;
+    if (!slot.data) throw new HttpError(404, 'That file is not part of this set.');
+    const filled = await db().from('documents').select('id').eq('upload_run_id', run.data.id).eq('upload_slot_id', slot.data.id).neq('status', 'retired').limit(1);
+    if (filled.error) throw filled.error;
+    if (filled.data.length) throw new HttpError(409, `"${slot.data.label}" has already been uploaded for ${run.data.period_label}.`);
+    runId = run.data.id; slotId = slot.data.id;
+    b.category_id = slot.data.category_id;
+    name = slotFileName(slot.data.name_pattern, slot.data.label, run.data.period_label, name);
+    tags = cleanTags([...(slot.data.tags ?? []), run.data.period_label]);
+  }
   if (!b.category_id || !UUID.test(b.category_id)) throw new HttpError(400, 'Choose a category for the file.');
   const sha = typeof b.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(b.sha256) ? b.sha256.toLowerCase() : null;
   const expires = b.expires_on && /^\d{4}-\d{2}-\d{2}$/.test(b.expires_on) ? b.expires_on : null;
@@ -52,7 +72,7 @@ app.http('uploads-start', { methods: ['POST'], authLevel: 'anonymous', route: 'u
     const session = await graph.createUploadSession(folderId, name);
     const made = await db().from('uploads').insert({
       user_id: user.id, category_id: cat.data.id, name, size_bytes: size, mime_type: b.mime_type?.slice(0, 120) || null, sha256: sha,
-      tags: cleanTags(b.tags), expires_on: expires, upload_url: session.uploadUrl, expires_at: session.expiresAt,
+      tags, expires_on: expires, upload_url: session.uploadUrl, expires_at: session.expiresAt, run_id: runId, slot_id: slotId,
     }).select('id').single();
     if (made.error) { await graph.cancelUpload(session.uploadUrl); throw made.error; }
     return { upload_id: made.data.id, chunk_size: graph.CHUNK_SIZE };
@@ -90,7 +110,7 @@ app.http('uploads-chunk', { methods: ['PUT'], authLevel: 'anonymous', route: 'up
   const doc = await db().from('documents').insert({
     category_id: up.data.category_id, name: up.data.name, status: 'filed', drive_item_id: result.file.id, size_bytes: result.file.size,
     mime_type: up.data.mime_type, sha256: up.data.sha256, tags: up.data.tags, source: 'upload', uploaded_by: user.id, owner_id: user.id,
-    expires_on: up.data.expires_on, retain_until: retain,
+    expires_on: up.data.expires_on, retain_until: retain, upload_run_id: up.data.run_id, upload_slot_id: up.data.slot_id,
   }).select('id, name').single();
   if (doc.error) {
     // Do not leave a file in storage that the portal has no record of.
