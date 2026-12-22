@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react';
-import { api, ApiError, Category, Doc } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError, Category, Doc, DuplicateError, openDocument, uploadFile } from '../api';
+
+type Job = { key: number; file: File; state: 'waiting' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string };
+const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+let nextKey = 1;
 
 export default function Documents() {
   const [cats, setCats] = useState<Category[]>([]);
@@ -7,19 +11,113 @@ export default function Documents() {
   const [q, setQ] = useState('');
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [error, setError] = useState('');
+  const [opening, setOpening] = useState('');
+  const [showUpload, setShowUpload] = useState(false);
+  const [target, setTarget] = useState('');
+  const [tags, setTags] = useState('');
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { api.categories().then(r => setCats(r.categories)).catch(e => setError(e instanceof ApiError ? e.message : 'Categories could not be loaded.')); }, []);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      api.documents(cat || undefined, q.trim() || undefined).then(r => { setDocs(r.documents); setError(''); })
-        .catch(e => setError(e instanceof ApiError ? e.message : 'Documents could not be loaded.'));
-    }, 250);
-    return () => clearTimeout(t);
-  }, [cat, q]);
+  const uploadable = cats.filter(c => c.can_upload);
+  const loadCats = () => api.categories().then(r => setCats(r.categories)).catch(e => setError(e instanceof ApiError ? e.message : 'Categories could not be loaded.'));
+  const loadDocs = () => api.documents(cat || undefined, q.trim() || undefined).then(r => { setDocs(r.documents); setError(''); })
+    .catch(e => setError(e instanceof ApiError ? e.message : 'Documents could not be loaded.'));
+
+  useEffect(() => { loadCats(); }, []);
+  useEffect(() => { const t = setTimeout(loadDocs, 250); return () => clearTimeout(t); }, [cat, q]);
+
+  const patch = (key: number, change: Partial<Job>) => setJobs(js => js.map(j => j.key === key ? { ...j, ...change } : j));
+
+  async function send(job: Job, allowDuplicate = false) {
+    patch(job.key, { state: 'uploading', progress: 0, message: undefined });
+    try {
+      await uploadFile(job.file, { categoryId: target, allowDuplicate, tags: tags.split(',').map(t => t.trim()).filter(Boolean),
+        onProgress: f => patch(job.key, { progress: f }) });
+      patch(job.key, { state: 'done', progress: 1 });
+    } catch (e) {
+      if (e instanceof DuplicateError) patch(job.key, { state: 'duplicate', message: e.message });
+      else patch(job.key, { state: 'failed', message: e instanceof ApiError ? e.message : 'The upload stopped. Check your connection and try again.' });
+    }
+  }
+
+  // One file at a time, so a phone on a weak connection is not juggling several uploads at once.
+  async function run(list: Job[]) {
+    setBusy(true);
+    for (const job of list) await send(job);
+    setBusy(false);
+    loadDocs(); loadCats();
+  }
+
+  function pick(files: FileList | null) {
+    if (!files?.length) return;
+    if (!target) { setUploadError('Choose a category first.'); return; }
+    setUploadError('');
+    const added = [...files].map(file => ({ key: nextKey++, file, state: 'waiting' as const, progress: 0 }));
+    setJobs(js => [...js, ...added]);
+    if (picker.current) picker.current.value = '';
+    run(added);
+  }
+
+  async function again(job: Job, allowDuplicate: boolean) {
+    setBusy(true); await send(job, allowDuplicate); setBusy(false); loadDocs(); loadCats();
+  }
+
+  async function open(d: Doc) {
+    setOpening(d.id); setError('');
+    try { await openDocument(d); }
+    catch (e) { setError(e instanceof ApiError ? e.message : 'The file could not be opened. Check your connection and try again.'); }
+    setOpening('');
+  }
 
   return (
     <>
       <h1>Documents</h1>
+
+      {uploadable.length > 0 && !showUpload && <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>}
+      {showUpload && (
+        <div className="card form">
+          <b>Upload files</b>
+          <label htmlFor="u-cat">Category</label>
+          <select id="u-cat" value={target} onChange={e => { setTarget(e.target.value); setUploadError(''); }} disabled={busy}>
+            <option value="">Choose a category</option>
+            {uploadable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <label htmlFor="u-tags">Tags (optional, separate with commas)</label>
+          <input id="u-tags" value={tags} onChange={e => setTags(e.target.value)} placeholder="Payroll, December 2026" disabled={busy} />
+          <label htmlFor="u-files">Files</label>
+          <input id="u-files" ref={picker} type="file" multiple onChange={e => pick(e.target.files)} disabled={busy || !target} />
+          {!target && <p className="note">Choose a category, then pick one file or many.</p>}
+          {uploadError && <p className="err" role="alert">{uploadError}</p>}
+
+          {jobs.length > 0 && <div className="list" aria-live="polite">
+            {jobs.map(j => (
+              <div key={j.key} className="row">
+                <div className="m">
+                  <b>{j.file.name}</b>
+                  <small>{size(j.file.size)}{j.state === 'waiting' && ' · Waiting'}{j.state === 'uploading' && ` · Uploading ${Math.round(j.progress * 100)}%`}</small>
+                  {j.state === 'uploading' && <progress value={j.progress} max={1} aria-label={`Uploading ${j.file.name}`} />}
+                  {j.state === 'done' && <span className="pill ok">Uploaded</span>}
+                  {j.state === 'duplicate' && <>
+                    <p className="note">{j.message} Upload it again anyway?</p>
+                    <div className="chips">
+                      <button className="btn sm alt" disabled={busy} onClick={() => again(j, true)}>Upload anyway</button>
+                      <button className="btn sm alt" disabled={busy} onClick={() => setJobs(js => js.filter(x => x.key !== j.key))}>Skip this file</button>
+                    </div>
+                  </>}
+                  {j.state === 'failed' && <>
+                    <p className="err" role="alert">{j.message}</p>
+                    <div className="chips"><button className="btn sm alt" disabled={busy} onClick={() => again(j, false)}>Try again</button></div>
+                  </>}
+                </div>
+              </div>
+            ))}
+          </div>}
+          <button className="btn alt" disabled={busy} onClick={() => { setShowUpload(false); setJobs([]); setUploadError(''); }}>{busy ? 'Uploading…' : 'Close'}</button>
+        </div>
+      )}
+
       <div className="form bare">
         <label htmlFor="d-q">Search</label>
         <input id="d-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or tag" />
@@ -30,18 +128,18 @@ export default function Documents() {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       {docs === null && !error && <p className="note">Loading…</p>}
-      {docs?.length === 0 && <div className="card note">No documents here yet.</div>}
+      {docs?.length === 0 && <div className="card note">{uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
       <div className="list">
         {docs?.map(d => (
           <div key={d.id} className="row">
             <div className="m"><b>{d.name}</b>
-              <small>{[d.category_name, new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), d.uploaded_by_name].filter(Boolean).join(' · ')}</small>
+              <small>{[d.category_name, new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), size(d.size_bytes), d.uploaded_by_name].filter(Boolean).join(' · ')}</small>
               <div className="chips">{d.tags.map(t => <span key={t} className="pill">{t}</span>)}{d.expires_on && <span className="pill warn">Expires {d.expires_on}</span>}</div>
             </div>
+            <button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button>
           </div>
         ))}
       </div>
-      <p className="note">Uploading and opening files arrives when the storage account is connected.</p>
     </>
   );
 }

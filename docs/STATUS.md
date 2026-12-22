@@ -16,7 +16,7 @@ Last updated: December 22, 2026
 
 ## Not built yet (Phase 1)
 
-- OneDrive connection: upload, download, bulk upload, upload sets, folder sync
+- OneDrive connection: upload sets and folder sync (upload, download and bulk upload are built, see File storage below)
 - Google Drive import
 - Admin screens: people and roles, add-on permissions, categories, custom fields, lists, storage meter
 - Outside users: invite link, account creation, sign-in screen
@@ -36,6 +36,21 @@ Last updated: December 22, 2026
 - New announcements default to Staff only.
 - Imported files sit in an Admin-only holding area until filed.
 - A rejection cannot be saved without a reason.
+
+## File storage (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Upload to OneDrive in pieces through the API, with progress, retry and cancel | Built | Upload logic run against a stand-in for OneDrive: a 6.4 MB file in three pieces arrived byte for byte. Not yet run against the real OneDrive. |
+| Many files at once (bulk upload), one after another | Built | Web app builds. Not yet clicked through against live services. |
+| "Already in the portal" warning before uploading the same file twice | Built | Same |
+| Open or download a file, permission-checked, written to the audit log | Built | Same |
+| Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
+| Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
+| Database change `0005_file_storage.sql` | Live in Supabase | 24 tables, all locked |
+| Upload sets (saved recurring uploads, such as the six payroll reports) | Not built | Next |
+| Google Drive import | Not built | |
+| Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
 
 ## Setup progress
 

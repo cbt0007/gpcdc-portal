@@ -7,6 +7,10 @@
     "ENTRA_CLIENT_ID": "the-portal-app-registration-client-id",
     "SUPABASE_URL": "https://your-project.supabase.co",
     "SUPABASE_SERVICE_KEY": "service-role-key (never put this in the web app)",
-    "BOOTSTRAP_ADMIN_EMAIL": "the first Admin's work email"
+    "BOOTSTRAP_ADMIN_EMAIL": "the first Admin's work email",
+    "GRAPH_CLIENT_SECRET": "client secret from the app registration (API only, never in the web app)",
+    "GRAPH_DRIVE_ID": "drive id of the portal account's OneDrive",
+    "GRAPH_ROOT_FOLDER": "Portal",
+    "MAX_UPLOAD_MB": "250"
   }
 }

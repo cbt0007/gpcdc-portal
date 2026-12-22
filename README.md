@@ -19,7 +19,7 @@ Do these in order. Nothing here needs anyone's approval but the tenant admin's.
 
 ### 1. Database (Supabase)
 1. Open the CDC's Supabase project, then the SQL editor.
-2. Run the files in `supabase/migrations/` in number order, `0001` through `0004`.
+2. Run the files in `supabase/migrations/` in number order, `0001` through `0005`.
 3. From the project's API settings, copy the **project URL** and the **service role key**.
    The service role key goes only into the API settings in step 4. Never put it in `web/`.
 
@@ -51,6 +51,10 @@ In the Static Web App, under Environment variables, add:
 | `SUPABASE_URL` | the Supabase project URL |
 | `SUPABASE_SERVICE_KEY` | the Supabase service role key |
 | `BOOTSTRAP_ADMIN_EMAIL` | the work email of the first Admin |
+| `GRAPH_CLIENT_SECRET` | the client secret from step 8 |
+| `GRAPH_DRIVE_ID` | the drive ID from step 8 |
+| `BAMBOOHR_SUBDOMAIN` | `gpcdc` |
+| `BAMBOOHR_API_KEY` | the Portal Integration account's API key |
 
 ### 5. First sign-in
 Push to `main` (or run the Deploy portal workflow). Open the site and sign in with the bootstrap
@@ -84,6 +88,28 @@ portal email. Do this when the account is created (Microsoft 365 Business Basic 
    reply goes out from the alias.
 6. When the portal's email sending is built, confirm it can send as `noreply@` through Microsoft
    Graph. If it cannot, it sends as the primary address.
+
+### 8. File storage (the portal account's OneDrive)
+The API reaches one OneDrive and nothing else. It signs in as the app, with a permission that is
+empty until a specific site is granted to it.
+
+1. In the `GPCDC Portal` app registration, API permissions, add Microsoft Graph, **Application
+   permissions**, `Sites.Selected`. Grant admin consent. Do not add `Files.ReadWrite.All` or
+   `Sites.ReadWrite.All`: either one opens every user's files and cancels the restriction.
+2. Certificates & secrets, new client secret. Copy the value straight into the Static Web App
+   setting `GRAPH_CLIENT_SECRET`. Note the expiry date; the portal stops reaching storage when it lapses.
+3. Find the portal account's OneDrive. In Graph Explorer (signed in as a tenant admin):
+   `GET https://graph.microsoft.com/v1.0/users/portal@greaterpeacecdc.org/drive?$select=id,webUrl,sharePointIds`
+   Keep `id` (this is `GRAPH_DRIVE_ID`) and `sharePointIds.siteId`.
+4. Grant the app write access to that one site. In Graph Explorer, with `Sites.FullControl.All` consented
+   for the admin: `POST https://graph.microsoft.com/v1.0/sites/{siteId}/permissions` with body
+   `{"roles":["write"],"grantedToIdentities":[{"application":{"id":"<client ID>","displayName":"GPCDC Portal"}}]}`
+5. Check: an Admin opens the portal, uploads a file under Documents and opens it again. The file
+   appears in the portal account's OneDrive under `Portal/<category name>/`.
+
+Files only move through the API. The browser sends each file in pieces of about 3 MB to the API,
+which passes them to OneDrive; opening a file works the same way in reverse, after a permission
+check, and every open is written to the audit log.
 
 ## Working locally
 
