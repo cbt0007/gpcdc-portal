@@ -46,4 +46,4 @@ Last updated: December 22, 2026
 | Entra app registration "GPCDC Portal" | Registered, single tenant, SPA redirect `http://localhost:5173`. Tenant ID `92fa1d2f-cc58-4ece-9012-922cdae62188`, client ID `a81d9269-5cbf-4169-bf1f-aafe67cf7171` |
 | Azure subscription | Nonprofit grant claimed 2026-12-22, waiting on Microsoft's activation email |
 | Static Web App, GitHub secrets, API settings, production redirect URI | Not started, blocked on Azure |
-| Portal account, mailbox and aliases (README step 7) | Not started |
+| Portal account `portal@greaterpeacecdc.org` (README step 7) | Created 2026-12-22. Aliases added: `billing@`, `receipts@`, `payroll@`, `it@`, `noreply@`. Sending from aliases turned on for the organization. Still to do: first sign-in and MFA, forwarding rules per alias, alias send and receive test |
