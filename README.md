@@ -58,7 +58,7 @@ Admin's account. That account becomes the first Admin. Everyone else who signs i
 Viewer until an Admin gives them a role.
 
 ### 6. Subdomain
-Add the subdomain as a custom domain on the Static Web App, then add the CNAME record it shows
+The portal's address is `portal.greaterpeacecdc.org`. Add it as a custom domain on the Static Web App, then add the CNAME record it shows
 you at the DNS host for greaterpeacecdc.org. Add the new address as a redirect URI in step 2.
 
 ### 7. Portal account, mailbox and aliases
@@ -72,10 +72,14 @@ portal email. Do this when the account is created (Microsoft 365 Business Basic 
 3. Turn on sending as an alias for the organization. Exchange admin center, Settings, Mail flow,
    **Turn on sending from aliases**. PowerShell: `Set-OrganizationConfig -SendFromAliasEnabled $true`.
    This applies to every mailbox in the tenant. Allow time for it to take effect.
-4. Forward by alias. A normal "sent to" inbox rule cannot tell aliases apart. Use one of:
-   - Inbox rule: **message header includes** `billing@greaterpeacecdc.org`, then forward or redirect.
-   - Mail flow rule (Exchange admin center, Mail flow, Rules): **recipient address includes**
-     `billing@`, then copy or redirect. Use this when several people need the mail.
+4. Forward by alias. A normal "sent to" inbox rule cannot tell aliases apart, and neither can the
+   mail flow condition **The recipient address includes**: Microsoft documents that it only matches
+   a mailbox's primary address. Use a mail flow rule (Exchange admin center, Mail flow, Rules) with:
+   - Apply this rule if: **Any recipient**, **address includes any of these words**, the full alias
+     (for example `billing@greaterpeacecdc.org`). This checks the To, Cc and Bcc fields as typed.
+   - Do the following: **Add recipients**, **to the Bcc box**, the person who should get a copy.
+     Use Bcc, not Redirect: an "any recipient" rule acts on every recipient of the message.
+   A new rule is created turned off. Turn it on from the Rules page; allow 30 minutes or more.
 5. Check: send a test to each alias, confirm it arrives and forwards, then reply and confirm the
    reply goes out from the alias.
 6. When the portal's email sending is built, confirm it can send as `noreply@` through Microsoft
