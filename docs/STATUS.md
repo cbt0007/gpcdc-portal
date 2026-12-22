@@ -36,3 +36,14 @@ Last updated: December 22, 2026
 - New announcements default to Staff only.
 - Imported files sit in an Admin-only holding area until filed.
 - A rejection cannot be saved without a reason.
+
+## Setup progress
+
+| Piece | Status |
+| --- | --- |
+| Supabase project "GPCDC Portal" (`mvxozehlwzccsvxwssej`) | Live, migrations 0001 to 0004 applied |
+| GitHub repo `cbt0007/gpcdc-portal` | Code pushed |
+| Entra app registration "GPCDC Portal" | Registered, single tenant, SPA redirect `http://localhost:5173`. Tenant ID `92fa1d2f-cc58-4ece-9012-922cdae62188`, client ID `a81d9269-5cbf-4169-bf1f-aafe67cf7171` |
+| Azure subscription | Nonprofit grant claimed 2026-12-22, waiting on Microsoft's activation email |
+| Static Web App, GitHub secrets, API settings, production redirect URI | Not started, blocked on Azure |
+| Portal account, mailbox and aliases (README step 7) | Not started |
