@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError, Category, Doc, DuplicateError, openDocument, uploadFile } from '../api';
-import UploadSets from './UploadSets';
+import { api, ApiError, cancelUpload, Category, Doc, DuplicateError, openDocument, StoppedError, uploadFile } from '../api';
 
-type Job = { key: number; file: File; state: 'waiting' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string };
+type Job = { key: number; file: File; state: 'ready' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string; tags: string; uploadId?: string };
+const tagList = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
 
@@ -14,7 +14,6 @@ export default function Documents() {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
   const [showUpload, setShowUpload] = useState(false);
-  const [showSets, setShowSets] = useState(false);
   const [target, setTarget] = useState('');
   const [tags, setTags] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -35,11 +34,12 @@ export default function Documents() {
   async function send(job: Job, allowDuplicate = false) {
     patch(job.key, { state: 'uploading', progress: 0, message: undefined });
     try {
-      await uploadFile(job.file, { categoryId: target, allowDuplicate, tags: tags.split(',').map(t => t.trim()).filter(Boolean),
+      await uploadFile(job.file, { categoryId: target, allowDuplicate, resumeId: job.uploadId, tags: [...tagList(tags), ...tagList(job.tags)],
         onProgress: f => patch(job.key, { progress: f }) });
-      patch(job.key, { state: 'done', progress: 1 });
+      patch(job.key, { state: 'done', progress: 1, uploadId: undefined });
     } catch (e) {
       if (e instanceof DuplicateError) patch(job.key, { state: 'duplicate', message: e.message });
+      else if (e instanceof StoppedError) { job.uploadId = e.uploadId; patch(job.key, { state: 'failed', message: e.message, uploadId: e.uploadId }); }
       else patch(job.key, { state: 'failed', message: e instanceof ApiError ? e.message : 'The upload stopped. Check your connection and try again.' });
     }
   }
@@ -56,11 +56,11 @@ export default function Documents() {
     if (!files?.length) return;
     if (!target) { setUploadError('Choose a category first.'); return; }
     setUploadError('');
-    const added = [...files].map(file => ({ key: nextKey++, file, state: 'waiting' as const, progress: 0 }));
-    setJobs(js => [...js, ...added]);
+    // Picking files only lists them. Nothing uploads until the person has had a chance to tag them.
+    setJobs(js => [...js, ...[...files].map(file => ({ key: nextKey++, file, state: 'ready' as const, progress: 0, tags: '' }))]);
     if (picker.current) picker.current.value = '';
-    run(added);
   }
+  const ready = jobs.filter(j => j.state === 'ready');
 
   async function again(job: Job, allowDuplicate: boolean) {
     setBusy(true); await send(job, allowDuplicate); setBusy(false); loadDocs(); loadCats();
@@ -77,11 +77,7 @@ export default function Documents() {
     <>
       <h1>Documents</h1>
 
-      {uploadable.length > 0 && !showUpload && !showSets && <div className="chips">
-        <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>
-        <button className="btn alt" onClick={() => setShowSets(true)}>Upload a set</button>
-      </div>}
-      {showSets && <UploadSets categories={cats} onClose={() => setShowSets(false)} onUploaded={() => { loadDocs(); loadCats(); }} />}
+      {uploadable.length > 0 && !showUpload && <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>}
       {showUpload && (
         <div className="card form">
           <b>Upload files</b>
@@ -90,8 +86,9 @@ export default function Documents() {
             <option value="">Choose a category</option>
             {uploadable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <label htmlFor="u-tags">Tags (optional, separate with commas)</label>
-          <input id="u-tags" value={tags} onChange={e => setTags(e.target.value)} placeholder="Payroll, December 2026" disabled={busy} />
+          <label htmlFor="u-tags">Tags for every file in this upload (separate with commas)</label>
+          <input id="u-tags" value={tags} onChange={e => setTags(e.target.value)} placeholder="For example: Payroll, December 2026" disabled={busy} />
+          <p className="note">Tags are how you find these files later. Searching any tag brings them back.</p>
           <label htmlFor="u-files">Files</label>
           <input id="u-files" ref={picker} type="file" multiple onChange={e => pick(e.target.files)} disabled={busy || !target} />
           {!target && <p className="note">Choose a category, then pick one file or many.</p>}
@@ -102,7 +99,12 @@ export default function Documents() {
               <div key={j.key} className="row">
                 <div className="m">
                   <b>{j.file.name}</b>
-                  <small>{size(j.file.size)}{j.state === 'waiting' && ' · Waiting'}{j.state === 'uploading' && ` · Uploading ${Math.round(j.progress * 100)}%`}</small>
+                  <small>{size(j.file.size)}{j.state === 'uploading' && ` · Uploading ${Math.round(j.progress * 100)}%`}</small>
+                  {j.state === 'ready' && <>
+                    <label className="note" htmlFor={`u-t${j.key}`}>More tags for this file only (optional)</label>
+                    <input id={`u-t${j.key}`} value={j.tags} onChange={e => patch(j.key, { tags: e.target.value })} placeholder="For example: General, Summary" disabled={busy} />
+                    <div className="chips"><button className="btn sm alt" disabled={busy} onClick={() => setJobs(js => js.filter(x => x.key !== j.key))}>Remove</button></div>
+                  </>}
                   {j.state === 'uploading' && <progress value={j.progress} max={1} aria-label={`Uploading ${j.file.name}`} />}
                   {j.state === 'done' && <span className="pill ok">Uploaded</span>}
                   {j.state === 'duplicate' && <>
@@ -114,19 +116,23 @@ export default function Documents() {
                   </>}
                   {j.state === 'failed' && <>
                     <p className="err" role="alert">{j.message}</p>
-                    <div className="chips"><button className="btn sm alt" disabled={busy} onClick={() => again(j, false)}>Try again</button></div>
+                    <div className="chips">
+                      <button className="btn sm alt" disabled={busy} onClick={() => again(j, false)}>{j.uploadId ? `Carry on from ${Math.round(j.progress * 100)}%` : 'Try again'}</button>
+                      <button className="btn sm alt" disabled={busy} onClick={() => { if (j.uploadId) cancelUpload(j.uploadId); setJobs(js => js.filter(x => x.key !== j.key)); }}>Remove</button>
+                    </div>
                   </>}
                 </div>
               </div>
             ))}
           </div>}
-          <button className="btn alt" disabled={busy} onClick={() => { setShowUpload(false); setJobs([]); setUploadError(''); }}>{busy ? 'Uploading…' : 'Close'}</button>
+          {ready.length > 0 && <button className="btn" disabled={busy} onClick={() => run(ready)}>{busy ? 'Uploading…' : `Upload ${ready.length} ${ready.length === 1 ? 'file' : 'files'}`}</button>}
+          <button className="btn alt" disabled={busy} onClick={() => { jobs.forEach(j => j.uploadId && cancelUpload(j.uploadId)); setShowUpload(false); setJobs([]); setUploadError(''); }}>Close</button>
         </div>
       )}
 
       <div className="form bare">
         <label htmlFor="d-q">Search</label>
-        <input id="d-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or tag" />
+        <input id="d-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, tag or category" />
       </div>
       <div className="chips">
         <button className={`chip ${cat === '' ? 'on' : ''}`} onClick={() => setCat('')}>All</button>
@@ -140,7 +146,7 @@ export default function Documents() {
           <div key={d.id} className="row">
             <div className="m"><b>{d.name}</b>
               <small>{[d.category_name, new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), size(d.size_bytes), d.uploaded_by_name].filter(Boolean).join(' · ')}</small>
-              <div className="chips">{d.tags.map(t => <span key={t} className="pill">{t}</span>)}{d.expires_on && <span className="pill warn">Expires {d.expires_on}</span>}</div>
+              <div className="chips">{d.tags.map(t => <button key={t} className="chip" onClick={() => setQ(t)} aria-label={`Show documents tagged ${t}`}>{t}</button>)}{d.expires_on && <span className="pill warn">Expires {d.expires_on}</span>}</div>
             </div>
             <button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button>
           </div>

@@ -16,7 +16,7 @@ Last updated: December 22, 2026
 
 ## Not built yet (Phase 1)
 
-- OneDrive folder sync (upload, download, bulk upload and upload sets are built, see File storage below)
+- OneDrive folder sync (upload, download and bulk upload are built, see File storage below)
 - Google Drive import
 - Admin screens: people and roles, add-on permissions, categories, custom fields, lists, storage meter
 - Outside users: invite link, account creation, sign-in screen
@@ -47,10 +47,13 @@ Last updated: December 22, 2026
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database change `0005_file_storage.sql` | Live in Supabase | 24 tables, all locked |
-| Upload sets: pick the files once, each is matched to its slot by name, renamed, tagged and filed. Starting sets: Payroll run (six reports) and CACFP monthly backup. Managers and above can make their own. | Built | Matching run against sample file names, including ones it should refuse to guess. Who can use and change a set run on a test database for all roles. Web app builds. Not yet clicked through against live services. |
-| Database change `0006_upload_sets.sql` | Live in Supabase | 27 tables, all locked |
-| Google Drive import | Not built | |
+| Database changes `0005` to `0007` | Live in Supabase | 24 tables, all locked |
+| Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
+| Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
+| Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
+| Search by tag: every word typed must appear in the name, a tag or the category, any order, any letter case | Live in Supabase (`0007`) | Run on a test database, including permission limits and odd characters |
+| Saved upload sets (`0006`) | Removed in `0007` | Went past what bulk upload needs. Tables and screens taken back out; nothing had been uploaded through them. |
+| Google Drive import | Not built | Same two jobs as bulk upload: carry large files, and keep a record of every file (plus which Google account and folder it came from). No sorting rules. |
 | Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
 
 ## Setup progress

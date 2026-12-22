@@ -11,6 +11,6 @@
     "GRAPH_CLIENT_SECRET": "client secret from the app registration (API only, never in the web app)",
     "GRAPH_DRIVE_ID": "drive id of the portal account's OneDrive",
     "GRAPH_ROOT_FOLDER": "Portal",
-    "MAX_UPLOAD_MB": "250"
+    "MAX_UPLOAD_MB": "2048"
   }
 }

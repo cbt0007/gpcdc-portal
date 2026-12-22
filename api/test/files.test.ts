@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as graph from '../src/lib/graph';
-import { chunkProblem, cleanFileName, cleanPeriod, cleanTags, disposition, matchSlots, slotFileName } from '../src/lib/uploads';
+import { chunkProblem, cleanFileName, cleanTags, disposition } from '../src/lib/uploads';
 
 const U = graph.CHUNK_UNIT, C = graph.CHUNK_SIZE;
 
@@ -92,28 +92,4 @@ test('upload, download and quota against a stand-in for OneDrive', async () => {
   assert.deepEqual([...await graph.download('ITEM1')], [1, 2, 3]);
   assert.deepEqual(await graph.quota(), { used: 250, total: 1000, remaining: 750 });
   assert.equal(od.calls.filter(c => c.url.includes('/oauth2/')).length, 1, 'the sign-in token is reused, not fetched per call');
-});
-
-test('upload sets: files find their slots by name', () => {
-  const slots = [
-    { id: 'sumG', label: 'Payroll Summary, General', match_words: ['summary', 'general'] },
-    { id: 'sumO', label: 'Payroll Summary, OSR', match_words: ['summary', 'osr'] },
-    { id: 'sumY', label: 'Payroll Summary, YTD', match_words: ['summary', 'ytd'] },
-    { id: 'regG', label: 'Payroll Register, General', match_words: ['register', 'general'] },
-    { id: 'regO', label: 'Payroll Register, OSR', match_words: ['register', 'osr'] },
-    { id: 'cash', label: 'Cash Requirement, YTD', match_words: ['cash', 'requirement'] },
-  ];
-  const picked = ['Payroll_Summary_for_Period-General.pdf', 'Payroll Summary for Period (OSR).pdf', 'payroll-summary-YTD.PDF',
-    'Payroll Register for Period General 12-19.pdf', 'PayrollRegister_OSR.pdf', 'Cash Requirement for Period YTD.pdf', 'scan0001.pdf'];
-  assert.deepEqual(matchSlots(picked, slots), ['sumG', 'sumO', 'sumY', 'regG', null, 'cash', null],
-    'a name with no spaces between words ("PayrollRegister") and an unrelated scan are left for the person to place');
-  assert.deepEqual(matchSlots(['Summary General.pdf', 'Summary General (1).pdf'], slots), [null, null], 'two files for one slot: the person decides');
-  assert.deepEqual(matchSlots(['Summary General OSR.pdf'], slots), [null], 'a name that fits two slots equally is not guessed');
-  assert.deepEqual(matchSlots(['osr summary'], [{ id: 'a', label: 'a', match_words: ['summary'] }, { id: 'b', label: 'b', match_words: ['summary', 'osr'] }]), ['b'], 'the more specific slot wins');
-  assert.deepEqual(matchSlots(['anything.pdf'], [{ id: 'a', label: 'a', match_words: [] }]), [null], 'a slot with no match words never grabs a file');
-
-  assert.equal(slotFileName('{label} {period}', 'Payroll Summary, General', '2026-12-19', 'export (3).PDF'), 'Payroll Summary, General 2026-12-19.pdf');
-  assert.equal(slotFileName('', 'CACFP monthly file', '2026-12', 'backup'), 'CACFP monthly file 2026-12');
-  assert.equal(cleanPeriod(' 12/06/2026 – 12/19/2026 '), '12-06-2026 – 12-19-2026');
-  assert.equal(cleanPeriod(null), '');
 });
