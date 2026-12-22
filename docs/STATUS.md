@@ -8,6 +8,7 @@ Last updated: December 22, 2026
 | --- | --- | --- |
 | Database schema: people, roles, add-on permissions, managed lists, categories, documents, processes, workflows, submissions, announcements, notifications, sync issues, audit log | Done | Run on a local PostgreSQL 16; visibility rules tested with sample staff, a manager chain and an outside board account |
 | Starting data: seven programs, starting categories, five add-on permissions, four workflows, five processes (the four forms plus profile change) | Done | Loaded on the same test database |
+| Database live in the CDC's Supabase project (migrations 0001 to 0004) | Done | 23 tables, all locked; the API's service key can read and write; the public and signed-in keys can read nothing and call nothing |
 | API: sign-in check on every request, role and permission lookup, first sign-in profile, bootstrap Admin | Written, compiles | Not yet run against the real tenant or Supabase project |
 | API endpoints: me, announcements (list, post, acknowledge, remove), categories, documents (list, search) | Written, compiles | Same |
 | Web app: Microsoft sign-in, Home with announcements and posting, Documents browse and search, Profile, installable | Written, builds | Same |
