@@ -25,18 +25,8 @@ export default function Home({ me }: { me: Me }) {
     <>
       <h1>Hello, {me.user.display_name.split(' ')[0]}</h1>
       <p className="note">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
-      {notices.length > 0 && <>
-        <h2>New for you</h2>
-        <div className="list">
-          {notices.map(n => (
-            <div key={n.id} className="row">
-              <div className="m"><b>{n.title}</b>{n.body && <small>{n.body}</small>}<small>{day(n.created_at)}</small></div>
-              {n.link && n.link !== '/' && <a className="btn sm alt" href={n.link} onClick={() => { api.markRead(n.id).catch(() => undefined); }}>Open</a>}
-            </div>
-          ))}
-        </div>
-        <div className="chips"><button className="btn sm alt" onClick={() => api.markRead().then(() => setNotices([])).catch(() => undefined)}>Mark all as read</button></div>
-      </>}
+      <div className={`cols ${notices.length ? 'two' : ''}`}>
+        <section className="h-main">
       <h2>Announcements</h2>
       {error && <p className="err" role="alert">{error}</p>}
       {items === null && !error && <p className="note">Loading…</p>}
@@ -56,6 +46,20 @@ export default function Home({ me }: { me: Me }) {
       </div>
       {canPost && !posting && <button className="btn alt" onClick={() => setPosting(true)}>Post an announcement</button>}
       {canPost && posting && <PostForm onDone={() => { setPosting(false); load(); }} onCancel={() => setPosting(false)} />}
+        </section>
+        {notices.length > 0 && <section className="h-side">
+        <h2>New for you</h2>
+        <div className="list">
+          {notices.map(n => (
+            <div key={n.id} className="row">
+              <div className="m"><b>{n.title}</b>{n.body && <small>{n.body}</small>}<small>{day(n.created_at)}</small></div>
+              {n.link && n.link !== '/' && <a className="btn sm alt" href={n.link} onClick={() => { api.markRead(n.id).catch(() => undefined); }}>Open</a>}
+            </div>
+          ))}
+        </div>
+        <div className="chips"><button className="btn sm alt" onClick={() => api.markRead().then(() => setNotices([])).catch(() => undefined)}>Mark all as read</button></div>
+      </section>}
+      </div>
     </>
   );
 }

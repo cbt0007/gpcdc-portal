@@ -54,20 +54,23 @@ export default function App() {
         <img src="/favicon.svg" alt="" width={36} height={36} />
         <div className="t"><b>{me.org.short_name}</b><span>{me.user.kind === 'outside' ? 'Portal' : 'Staff portal'}</span></div>
       </header>
-      <main>
+      <main><div className="page">
         {tab === 'home' && <Home me={me} />}
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
         {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} />}
         {tab === 'profile' && <Profile me={me} />}
         {tab === 'admin' && isAdmin && <Admin me={me} />}
-      </main>
+      </div></main>
       <nav className="tabs" aria-label="Sections"><div>
         {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
           <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>
         ))}
-      </div></nav>
+      </div>
+        {/* Shown on a wide screen only, at the foot of the side menu. */}
+        <p className="who"><b>{me.user.display_name}</b><span>{me.user.email}</span></p>
+      </nav>
     </div>
   );
 }

@@ -87,7 +87,7 @@ function Input({ f, id, value, onChange, process, files, names, onFile, problem 
   const common = { id, value, 'aria-invalid': !!problem, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => onChange(e.target.value) };
   const items = f.list ? process.lists[f.list] ?? [] : [];
   return (
-    <>
+    <div className="field">
       <label htmlFor={id}>{f.label}{!f.required && !f.required_when && ' (optional)'}</label>
       {kind === 'long_text' ? <textarea rows={3} {...common} />
         : kind === 'choice' ? <select {...common}><option value="">Choose</option>{f.choices!.map(c => <option key={c}>{c}</option>)}</select>
@@ -103,7 +103,7 @@ function Input({ f, id, value, onChange, process, files, names, onFile, problem 
         : <input {...common} type={kind === 'date' ? 'date' : kind === 'datetime' ? 'datetime-local' : 'text'} inputMode={kind === 'money' || kind === 'number' ? 'decimal' : undefined}
             placeholder={kind === 'money' ? '0.00' : undefined} />}
       {problem && <p className="err" role="alert">{problem}</p>}
-    </>
+    </div>
   );
 }
 
@@ -225,7 +225,8 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
       {r.waiting_on && <p className="note">Waiting on <b>{r.waiting_on}</b></p>}
       {error && <p className="err" role="alert">{error}</p>}
 
-      {r.act && <div className="card form">
+      <div className="detail">
+      {r.act && <div className="card form d-act">
         <b>{r.act.name}</b>
         {r.act.fields.map(f => <div key={f.key} className="form bare">
           <label htmlFor={`a-${f.key}`}>{f.label}</label>
@@ -239,6 +240,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
       </div>}
 
+      <div className="d-data">
       <div className="card">
         <dl className="kv">
           {r.form.fields.map(f => value(f, r.data.fields) ? <div key={f.key} style={{ display: 'contents' }}><dt>{f.label}</dt><dd>{value(f, r.data.fields)}</dd></div> : null)}
@@ -257,6 +259,8 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
             aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button></div>
       ))}</div></>}
 
+      </div>
+      <div className="d-hist">
       <h2>What has happened</h2>
       <div className="list">{r.events.map((e, i) => (
         <div key={i} className="row"><div className="m">
@@ -277,6 +281,8 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
           </div>)}
       {r.can_cancel && <button className="btn alt" disabled={busy} onClick={() => run(() => api.cancelRequest(r.id), 'That did not save. Try again.')}>Cancel this request</button>}
       <button className="btn alt" onClick={onBack}>Back</button>
+      </div>
+      </div>
     </>
   );
 }

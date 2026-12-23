@@ -145,6 +145,13 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. |
 | Database changes `0012` to `0016` | Live in Supabase | |
 
+## Computer layout (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| From 960 px wide: plum side menu with the signed-in person at the foot, wider page, lists in columns, form line items in columns, a request's details beside its approve box and history | Built | Every screen captured at 1440, 1024 and 960 px wide with nothing running off the side; side menu stays put while the page scrolls |
+| Phone layout unchanged below 960 px | Built | The phone click-throughs rerun after the change |
+
 ## Setup progress
 
 | Piece | Status |
