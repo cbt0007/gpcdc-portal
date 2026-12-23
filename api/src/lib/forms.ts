@@ -169,3 +169,51 @@ export function checkRecord(defs: Field[] | null, input: unknown): { problems: s
   }
   return { problems, data };
 }
+
+// ---------------------------------------------------------------- an Admin editing a form's approval steps
+
+export interface StepInput { name: string; kind: 'approve' | 'record'; approver: 'manager' | 'role' | 'user'; approver_role: string | null; approver_user: string | null;
+  condition: { field: 'total'; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step'; record_fields: Field[] | null; action_key: string | null }
+const STEP_ROLES = ['submitter', 'manager', 'director', 'admin'];
+const ACTIONS = ['bamboohr_post_clock_entry'];
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'value';
+
+/** Checks a set of steps typed into the builder. Returns clean steps ready to store, or the first problem in plain words. */
+export function cleanSteps(input: unknown, formHasTotal: boolean): { steps?: StepInput[]; problem?: string } {
+  if (!Array.isArray(input) || !input.length) return { problem: 'A form needs at least one step.' };
+  if (input.length > 12) return { problem: 'That is more than 12 steps. Trim it down.' };
+  const steps: StepInput[] = [];
+  for (const [i, raw] of input.entries()) {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, n = `Step ${i + 1}`;
+    const name = String(r.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name) return { problem: `${n} needs a name.` };
+    if (steps.some(s => s.name.toLowerCase() === name.toLowerCase())) return { problem: `Two steps are both called "${name}". Give each its own name.` };
+    if (r.kind !== 'approve' && r.kind !== 'record') return { problem: `${n}: choose whether it is an approval or something to mark as done.` };
+    if (!['manager', 'role', 'user'].includes(r.approver)) return { problem: `${n}: choose who it goes to.` };
+    if (r.approver === 'role' && !STEP_ROLES.includes(r.approver_role)) return { problem: `${n}: choose a role.` };
+    if (r.approver === 'user' && !(typeof r.approver_user === 'string' && UUID.test(r.approver_user))) return { problem: `${n}: choose a person.` };
+    let condition: StepInput['condition'] = null;
+    if (r.condition) {
+      if (!formHasTotal) return { problem: `${n}: this form has no total, so a step cannot depend on the amount.` };
+      const value = Number(r.condition.value);
+      if (!['>', '>=', '<', '<='].includes(r.condition.op) || !Number.isFinite(value) || value < 0) return { problem: `${n}: the amount rule is not complete.` };
+      condition = { field: 'total', op: r.condition.op, value };
+    }
+    let record_fields: Field[] | null = null;
+    if (r.kind === 'record' && Array.isArray(r.record_fields) && r.record_fields.length) {
+      if (r.record_fields.length > 6) return { problem: `${n}: ask for at most six things.` };
+      record_fields = [];
+      for (const f of r.record_fields) {
+        const label = String(f?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!label) return { problem: `${n}: each thing to record needs a label.` };
+        let key = typeof f.key === 'string' && /^[a-z][a-z0-9_]{0,40}$/.test(f.key) ? f.key : slug(label);
+        while (record_fields.some(x => x.key === key)) key += '_2';
+        record_fields.push({ key, label, ...(f.kind === 'date' ? { kind: 'date' as const } : {}), required: f.required !== false });
+      }
+    }
+    steps.push({ name, kind: r.kind, approver: r.approver, approver_role: r.approver === 'role' ? r.approver_role : null, approver_user: r.approver === 'user' ? r.approver_user : null,
+      condition, on_reject: r.on_reject === 'back_one_step' && i > 0 ? 'back_one_step' : 'to_submitter', record_fields, action_key: ACTIONS.includes(r.action_key) ? r.action_key : null });
+  }
+  if (steps.every(s => s.condition)) return { problem: 'At least one step has to apply to every request. Take the amount rule off one of them.' };
+  return { steps };
+}

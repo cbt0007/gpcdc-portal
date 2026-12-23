@@ -219,3 +219,29 @@ test('request forms: checking, totals, duplicates and routing', async () => {
   assert.deepEqual(checkRecord(rf, { reference: ' ', paid_on: 'soon' }).problems, ['Reference is needed.', 'Date paid is not a real date.']);
   assert.deepEqual(checkRecord(rf, { reference: 'Check 2051', paid_on: '2026-12-05' }), { problems: [], data: { reference: 'Check 2051', paid_on: '2026-12-05' } });
 });
+
+test('step builder: what an Admin may save', async () => {
+  const { cleanSteps } = await import('../src/lib/forms');
+  const U = '11111111-1111-4111-8111-111111111111';
+  const ok = cleanSteps([
+    { name: '  Manager   approval ', kind: 'approve', approver: 'manager', on_reject: 'back_one_step' },
+    { name: 'Director approval', kind: 'approve', approver: 'role', approver_role: 'director', condition: { op: '>', value: '500' }, on_reject: 'back_one_step', record_fields: [{ label: 'ignored' }] },
+    { name: 'Paid', kind: 'record', approver: 'user', approver_user: U, record_fields: [{ label: 'Check number' }, { label: 'Date paid', kind: 'date' }, { label: 'Check number' }], action_key: 'drop_tables' },
+  ], true).steps!;
+  assert.deepEqual(ok.map(s => s.name), ['Manager approval', 'Director approval', 'Paid']);
+  assert.equal(ok[0].on_reject, 'to_submitter', 'the first step has nowhere to go back to');
+  assert.deepEqual(ok[1].condition, { field: 'total', op: '>', value: 500 });
+  assert.equal(ok[1].on_reject, 'back_one_step'); assert.equal(ok[1].record_fields, null, 'an approval step asks for nothing extra');
+  assert.deepEqual(ok[2].record_fields, [{ key: 'check_number', label: 'Check number', required: true }, { key: 'date_paid', label: 'Date paid', kind: 'date', required: true }, { key: 'check_number_2', label: 'Check number', required: true }]);
+  assert.equal(ok[2].action_key, null, 'only known automatic actions are kept'); assert.equal(ok[2].approver_user, U);
+  const bad = (steps: unknown, total = true) => cleanSteps(steps, total).problem ?? '';
+  assert.match(bad([]), /at least one step/);
+  assert.match(bad(Array.from({ length: 13 }, (_, i) => ({ name: `S${i}`, kind: 'approve', approver: 'manager' }))), /more than 12/);
+  assert.match(bad([{ name: '', kind: 'approve', approver: 'manager' }]), /needs a name/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager' }, { name: 'a', kind: 'approve', approver: 'manager' }]), /both called/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'role', approver_role: 'viewer' }]), /choose a role/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'user', approver_user: 'someone' }]), /choose a person/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager', condition: { op: '>', value: 5 } }], false), /no total/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager', condition: { op: 'or 1=1', value: 5 } }]), /not complete/);
+  assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager', condition: { op: '>', value: 5 } }]), /has to apply to every request/);
+});

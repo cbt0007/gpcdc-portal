@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Activity, AdminCategory, AdminList, AdminUser, api, ApiError, Me, Permission, Role } from '../api';
+import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, Me, Permission, Role, StepDef } from '../api';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
 const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
-const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Storage', 'Activity'] as const;
+const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'Storage', 'Activity'] as const;
 const msg = (e: unknown, fallback: string) => e instanceof ApiError ? e.message : fallback;
 const when = (s: string | null) => s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
 
@@ -30,6 +30,7 @@ export default function Admin({ me }: { me: Me }) {
       {section === 'Permissions' && <Permissions />}
       {section === 'Categories' && <Categories />}
       {section === 'Lists' && <Lists />}
+      {section === 'Forms' && <Forms />}
       {section === 'Storage' && <Storage />}
       {section === 'Activity' && <ActivityLog />}
     </>
@@ -316,6 +317,106 @@ function ActivityLog() {
       <div className="list">
         {rows?.map(r => <div key={r.id} className="row"><div className="m"><b>{r.who} {ACTION[r.action] ?? r.action}{r.subject ? ` ${r.subject}` : ''}</b><small>{when(r.at)}</small></div></div>)}
       </div>
+    </>
+  );
+}
+
+/** Each form's settings and the steps a request goes through after it is sent. */
+function Forms() {
+  const [procs, setProcs] = useState<AdminProcess[] | null>(null);
+  const [staff, setStaff] = useState<AdminUser[]>([]);
+  const [open, setOpen] = useState('');
+  const [steps, setSteps] = useState<StepDef[]>([]);
+  const [saved, setSaved] = useState('');
+  const load = () => api.admin.processes().then(r => setProcs(r.processes)).catch(e => setError(msg(e, 'Forms could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); api.admin.users().then(r => setStaff(r.users.filter(u => u.kind === 'staff' && u.active))).catch(() => undefined); }, []);
+  const p = procs?.find(x => x.key === open);
+  const edit = (i: number, change: Partial<StepDef>) => { setSteps(s => s.map((x, j) => j === i ? { ...x, ...change } : x)); setSaved(''); };
+  const move = (i: number, by: number) => { setSteps(s => { const n = [...s]; [n[i], n[i + by]] = [n[i + by], n[i]]; return n; }); setSaved(''); };
+  const blank: StepDef = { name: '', kind: 'approve', approver: 'manager', approver_role: null, approver_user: null, condition: null, on_reject: 'to_submitter', record_fields: null, action_key: null };
+  const goesTo = (s: StepDef) => s.approver === 'manager' ? "the sender's manager" : s.approver === 'role' ? `${ROLE[s.approver_role ?? 'admin']}s and above` : staff.find(u => u.id === s.approver_user)?.display_name ?? 'a named person';
+
+  if (!p) return (
+    <>
+      <p className="note">Each form goes through its own steps after it is sent. Open a form to change who can send it or what its steps are.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {procs === null && !error && <p className="note">Loading…</p>}
+      <div className="list">{procs?.map(x => (
+        <div key={x.key} className="row"><div className="m"><b>{x.name}</b>
+          <small>{[x.active ? null : 'Switched off', `Sent by ${ROLE[x.submit_min_role]}s and above`, x.open_requests ? `${x.open_requests} in progress` : null].filter(Boolean).join(' · ')}</small>
+          <small>{x.steps.map(s => s.name).join(' → ')}</small></div>
+          <button className="btn sm alt" onClick={() => { setOpen(x.key); setSteps(x.steps.map(s => ({ ...s }))); setSaved(''); setError(''); }} aria-label={`Change ${x.name}`}>Change</button></div>
+      ))}</div>
+    </>
+  );
+  return (
+    <>
+      <h2>{p.name}</h2>
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="card form">
+        <label htmlFor="p-role">Who can send this form</label>
+        <select id="p-role" value={p.submit_min_role} disabled={busy} onChange={e => save(() => api.admin.updateProcess(p.key, { submit_min_role: e.target.value as Role }))}>
+          {ROLES.filter(r => r !== 'viewer').map(r => <option key={r} value={r}>{ROLE[r]}s and above</option>)}
+        </select>
+        <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.updateProcess(p.key, { active: !p.active }))}>{p.active ? 'Switch this form off' : 'Switch this form back on'}</button>
+        {!p.active && <p className="note">Switched off: nobody can send a new one. Requests already sent carry on.</p>}
+      </div>
+
+      <h2>Steps</h2>
+      <p className="note">Steps happen in order. These rules sit on top of every step: an Admin can act on any step, the Executive Director can approve anyone's request but their own, and the Executive Director's own requests go to a Board Approver.</p>
+      {steps.map((s, i) => (
+        <fieldset key={i} className="line">
+          <legend>Step {i + 1}</legend>
+          <label htmlFor={`s${i}-name`}>Name</label>
+          <input id={`s${i}-name`} value={s.name} onChange={e => edit(i, { name: e.target.value })} placeholder="For example: Manager approval" />
+          <label htmlFor={`s${i}-kind`}>What happens</label>
+          <select id={`s${i}-kind`} value={s.kind} onChange={e => edit(i, { kind: e.target.value as StepDef['kind'], record_fields: e.target.value === 'record' ? s.record_fields : null })}>
+            <option value="approve">Someone approves or sends it back</option><option value="record">Someone does a task and marks it done</option>
+          </select>
+          <label htmlFor={`s${i}-who`}>Who it goes to</label>
+          <select id={`s${i}-who`} value={s.approver} onChange={e => edit(i, { approver: e.target.value as StepDef['approver'], approver_role: e.target.value === 'role' ? s.approver_role ?? 'director' : null, approver_user: null })}>
+            <option value="manager">The sender's manager</option><option value="role">Anyone with a role</option><option value="user">One named person</option>
+          </select>
+          {s.approver === 'role' && <><label htmlFor={`s${i}-role`}>Role</label>
+            <select id={`s${i}-role`} value={s.approver_role ?? 'director'} onChange={e => edit(i, { approver_role: e.target.value as Role })}>{ROLES.filter(r => r !== 'viewer').map(r => <option key={r} value={r}>{ROLE[r]}s and above</option>)}</select></>}
+          {s.approver === 'user' && <><label htmlFor={`s${i}-user`}>Person</label>
+            <select id={`s${i}-user`} value={s.approver_user ?? ''} onChange={e => edit(i, { approver_user: e.target.value || null })}><option value="">Choose a person</option>{staff.map(u => <option key={u.id} value={u.id}>{u.display_name}</option>)}</select></>}
+          {p.has_total && <>
+            <label className="check"><input type="checkbox" checked={!!s.condition} onChange={e => edit(i, { condition: e.target.checked ? { field: 'total', op: '>', value: 500 } : null })} /> Only when the total is…</label>
+            {s.condition && <div className="btns">
+              <select aria-label={`Step ${i + 1} amount comparison`} value={s.condition.op} onChange={e => edit(i, { condition: { ...s.condition!, op: e.target.value } })}>
+                <option value=">">more than</option><option value=">=">at least</option><option value="<">less than</option><option value="<=">at most</option></select>
+              <input aria-label={`Step ${i + 1} amount`} inputMode="decimal" value={String(s.condition.value)} onChange={e => edit(i, { condition: { ...s.condition!, value: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 } })} />
+            </div>}
+          </>}
+          {s.kind === 'approve' && i > 0 && <><label htmlFor={`s${i}-rej`}>If it is sent back</label>
+            <select id={`s${i}-rej`} value={s.on_reject} onChange={e => edit(i, { on_reject: e.target.value as StepDef['on_reject'] })}><option value="to_submitter">It goes back to the sender and closes</option><option value="back_one_step">It goes back one step</option></select></>}
+          {s.kind === 'record' && <>
+            <b>What they have to enter</b>
+            {(s.record_fields ?? []).map((f, j) => (
+              <div key={j} className="btns">
+                <input aria-label={`Step ${i + 1} entry ${j + 1} label`} value={f.label} placeholder="For example: Check number" onChange={e => edit(i, { record_fields: s.record_fields!.map((x, k) => k === j ? { ...x, label: e.target.value } : x) })} />
+                <select aria-label={`Step ${i + 1} entry ${j + 1} type`} value={f.kind === 'date' ? 'date' : 'text'} onChange={e => edit(i, { record_fields: s.record_fields!.map((x, k) => k === j ? { ...x, kind: e.target.value === 'date' ? 'date' : undefined } : x) })}><option value="text">Text</option><option value="date">Date</option></select>
+                <button type="button" className="btn sm alt" onClick={() => edit(i, { record_fields: s.record_fields!.filter((_, k) => k !== j) })} aria-label={`Remove entry ${j + 1} from step ${i + 1}`}>Remove</button>
+              </div>
+            ))}
+            <button type="button" className="btn sm alt" onClick={() => edit(i, { record_fields: [...(s.record_fields ?? []), { label: '', required: true }] })}>Add something to enter</button>
+            {s.action_key && <p className="note">This step is set up to post to BambooHR automatically once BambooHR is connected.</p>}
+          </>}
+          <p className="note">Goes to {goesTo(s)}{s.condition ? `, only when the total is ${({ '>': 'more than', '>=': 'at least', '<': 'less than', '<=': 'at most' } as Record<string, string>)[s.condition.op]} $${s.condition.value}` : ''}.</p>
+          <div className="chips">
+            <button type="button" className="btn sm alt" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move step ${i + 1} up`}>Move up</button>
+            <button type="button" className="btn sm alt" disabled={i === steps.length - 1} onClick={() => move(i, 1)} aria-label={`Move step ${i + 1} down`}>Move down</button>
+            <button type="button" className="btn sm alt" disabled={steps.length === 1} onClick={() => { setSteps(x => x.filter((_, j) => j !== i)); setSaved(''); }} aria-label={`Remove step ${i + 1}`}>Remove</button>
+          </div>
+        </fieldset>
+      ))}
+      <button className="btn alt" disabled={steps.length >= 12} onClick={() => { setSteps(s => [...s, { ...blank }]); setSaved(''); }}>Add a step</button>
+      {p.open_requests > 0 && <p className="note">{p.open_requests} {p.open_requests === 1 ? 'request is' : 'requests are'} in progress. They finish on the steps they were sent under. New requests use the steps you save here.</p>}
+      {saved && <p className="note" role="status">{saved}</p>}
+      <button className="btn" disabled={busy} onClick={async () => { if (await save(() => api.admin.saveSteps(p.key, steps))) setSaved('Steps saved.'); }}>{busy ? 'Saving…' : 'Save steps'}</button>
+      <button className="btn alt" onClick={() => setOpen('')}>Back to forms</button>
     </>
   );
 }

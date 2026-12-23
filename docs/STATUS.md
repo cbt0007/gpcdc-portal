@@ -139,10 +139,11 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Writing an approved profile change to BambooHR | Not built | Same |
 | A PDF copy of each finished request filed in Documents | Not built | The request, its trail and its receipts are kept in the portal |
 | Staff offboarding: Director approval, then five close-out steps an Admin marks done in order (BambooHR, sign-in blocked, mailbox to shared, OneDrive copied, license removed last) | Built | End-to-end run: steps only open one at a time, each needs its detail, license removal cannot be recorded early. The steps are a checklist: the Admin still does each one in Microsoft 365 and BambooHR by hand |
-| Admin, People: set each person's manager. Admin, Lists: tie a card to one person | Built | End-to-end run through the API (self, loops and outside accounts refused). Screens type-checked, not clicked through |
-| Workflow and form builder screens | Not built | Forms and workflows are changed in the database for now |
+| Admin, People: set each person's manager. Admin, Lists: tie a card to one person | Built | End-to-end run through the API (self, loops and outside accounts refused). Clicked through at phone size |
+| Admin, Forms: for each form, who can send it, switch it on or off, and a step builder (add, remove, reorder; approval or task; goes to the sender's manager, a role or a named person; only above or below an amount; what to enter at a task step; where a sent-back request goes) | Built | End-to-end run through the API: a request sent before a change finished on its old steps, new requests used the new ones, the amount rule skipped and applied correctly. Clicked through at phone size |
+| Changing a form's questions (the fields people fill in), and creating a brand-new form | Not built | Done in the database for now |
 | Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. |
-| Database changes `0012` to `0015` | Live in Supabase | |
+| Database changes `0012` to `0016` | Live in Supabase | |
 
 ## Setup progress
 

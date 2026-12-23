@@ -96,7 +96,7 @@ app.http('submissions-create', { methods: ['POST'], authLevel: 'anonymous', rout
   const first = nextStep(steps, 0, { total: c.total });
   const now = new Date().toISOString();
   const sub = got(await db().from('submissions').insert({
-    process_id: p.id, submitted_by: user.id, data: c.data, total: c.total, summary: c.summary, dedupe_keys: c.dedupeKeys,
+    process_id: p.id, workflow_id: p.workflow_id, submitted_by: user.id, data: c.data, total: c.total, summary: c.summary, dedupe_keys: c.dedupeKeys,
     status: first ? 'in_progress' : 'complete', current_step: first?.position ?? null, assigned_to: first ? await assigneeFor(first, user.id) : null,
     waiting_since: first ? now : null, closed_at: first ? null : now,
   }).select('id, number').single());
@@ -123,7 +123,8 @@ async function load(user: PortalUser, id: string) {
   if (!got(await db().rpc('can_see_submission', { p_user: user.id, p_sub: id }))) throw new HttpError(404, 'That request was not found.');   // same answer whether missing or not theirs
   const s = got(await db().from('submissions').select('*').eq('id', id).single());
   const p = got(await db().from('processes').select('id, key, name, form, filing, workflow_id, number_prefix').eq('id', s.process_id).single());
-  return { s, p, steps: await stepsOf(p.workflow_id), label: labelOf(p.number_prefix, s.number) };
+  // The steps this request was sent under, even if the form's steps have been changed since.
+  return { s, p, steps: await stepsOf(s.workflow_id ?? p.workflow_id), label: labelOf(p.number_prefix, s.number) };
 }
 
 // GET /api/submissions/{id}: the request, where it is, and everything that has happened to it.
