@@ -6,6 +6,7 @@ import Documents from './pages/Documents';
 import Profile from './pages/Profile';
 import Admin from './pages/Admin';
 import Requests from './pages/Requests';
+import { applyBrand } from './brand';
 
 type Tab = 'home' | 'documents' | 'requests' | 'profile' | 'admin';
 const TABS: { key: Tab; label: string; icon: string }[] = [
@@ -34,7 +35,7 @@ export default function App() {
       try {
         if (!(await isSignedIn())) return setState('signed-out');
         const m = await api.me();
-        document.documentElement.style.setProperty('--plum', m.org.color_primary);   // branding comes from settings
+        applyBrand(m.org);   // branding comes from settings
         setMe(m); setState('ready');
       } catch (e) { setError(e instanceof ApiError ? e.message : 'The portal could not start. Check your connection and try again.'); setState('error'); }
     })();
@@ -59,7 +60,7 @@ export default function App() {
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
         {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} />}
         {tab === 'profile' && <Profile me={me} />}
-        {tab === 'admin' && isAdmin && <Admin me={me} />}
+        {tab === 'admin' && isAdmin && <Admin me={me} onOrgChange={org => setMe(m => m && { ...m, org: { ...m.org, ...org } })} />}
       </div></main>
       <nav className="tabs" aria-label="Sections"><div>
         {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (

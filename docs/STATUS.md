@@ -16,7 +16,7 @@ Last updated: December 22, 2026
 
 ## Not built yet (Phase 1)
 
-- Organization settings screen, category reordering
+- Category reordering
 - Email as a backup for notifications; password-reset email for outside accounts
 - OneDrive folder sync
 
@@ -163,6 +163,14 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Documents as a table on a computer (name, category, tags, added, size, added by); click a heading to sort, again to reverse. The same list as cards with a Sort by menu on a phone | Built | Clicked through at both sizes |
 | Saved views: a person's own shortcut to a category, a search and a sort order. Same name replaces; up to 30; only the owner sees or deletes them | Built | Run through the API against a real database; clicked through at both sizes |
 | Sharing a view with a role or group | Not built | Views are personal for now |
+
+## Organization settings (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Admin, Settings: organization name, short name, tagline, main color, text color, storage warning level, days before a waiting request is flagged | Built | Run through the API against a real database; clicked through on a computer: the whole portal took a new name and color on save |
+| A main color too light for white text, or a text color too light for a white page, is refused | Built | Unit tests; clicked through |
+| Logo, app icon, sign-in screen art and web address | Part of the install | These are files and settings in the build. A second install (the church) supplies its own |
 
 ## Setup progress
 

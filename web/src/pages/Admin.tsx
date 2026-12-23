@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, Permission, Role, StepDef } from '../api';
+import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, OrgSettings, Permission, Role, StepDef } from '../api';
+import { applyBrand } from '../brand';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
 const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
-const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'Storage', 'Activity'] as const;
+const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'Storage', 'Settings', 'Activity'] as const;
 const msg = (e: unknown, fallback: string) => e instanceof ApiError ? e.message : fallback;
 const when = (s: string | null) => s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
 
@@ -18,7 +19,7 @@ function useSaver(reload: () => void) {
   return { error, setError, busy, save };
 }
 
-export default function Admin({ me }: { me: Me }) {
+export default function Admin({ me, onOrgChange }: { me: Me; onOrgChange?: (org: Partial<OrgSettings>) => void }) {
   const [section, setSection] = useState<typeof SECTIONS[number]>('People');
   return (
     <>
@@ -32,6 +33,7 @@ export default function Admin({ me }: { me: Me }) {
       {section === 'Lists' && <Lists />}
       {section === 'Forms' && <Forms />}
       {section === 'Storage' && <Storage />}
+      {section === 'Settings' && <Settings onSaved={o => onOrgChange?.(o)} />}
       {section === 'Activity' && <ActivityLog />}
     </>
   );
@@ -490,5 +492,56 @@ function Questions({ id, fields, locked, lists, onChange }: { id: string; fields
       })}
       <button className="btn alt" disabled={fields.length >= 40} onClick={() => onChange([...fields, { key: '', label: '', kind: 'text', required: false }])}>Add a question</button>
     </>
+  );
+}
+
+/** How strongly a color stands out against white. Matches the check the portal makes when saving. */
+function contrast(hex: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 1.05 / (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] + 0.05);
+}
+
+/** The organization's name, colors and thresholds: everything that differs from one install to the next. */
+function Settings({ onSaved }: { onSaved: (o: Partial<OrgSettings>) => void }) {
+  const [s, setS] = useState<OrgSettings | null>(null);
+  const [note, setNote] = useState('');
+  const load = () => api.admin.settings().then(setS).catch(e => setError(msg(e, 'Settings could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(() => undefined);
+  useEffect(() => { load(); }, []);
+  if (!s) return error ? <p className="err" role="alert">{error}</p> : <p className="note">Loading…</p>;
+  const set = (change: Partial<OrgSettings>) => { setS({ ...s, ...change }); setNote(''); setError(''); };
+  const tooLight = contrast(s.color_primary) < 4.5, textLight = contrast(s.color_text) < 7;
+  return (
+    <form className="card form" onSubmit={async e => { e.preventDefault(); if (await save(() => api.admin.saveSettings(s))) { applyBrand(s); onSaved(s); setNote('Settings saved.'); } }}>
+      <label htmlFor="o-name">Organization name</label>
+      <input id="o-name" value={s.org_name} onChange={e => set({ org_name: e.target.value })} />
+      <label htmlFor="o-short">Short name (shown at the top of every screen)</label>
+      <input id="o-short" value={s.short_name} maxLength={30} onChange={e => set({ short_name: e.target.value })} />
+      <label htmlFor="o-tag">Tagline (optional)</label>
+      <input id="o-tag" value={s.tagline ?? ''} onChange={e => set({ tagline: e.target.value })} />
+
+      <label htmlFor="o-c1">Main color</label>
+      <div className="copy"><input id="o-c1" type="color" value={/^#[0-9a-f]{6}$/i.test(s.color_primary) ? s.color_primary : '#000000'} onChange={e => set({ color_primary: e.target.value.toUpperCase() })} />
+        <input aria-label="Main color code" value={s.color_primary} onChange={e => set({ color_primary: e.target.value })} /></div>
+      {tooLight && <p className="err" role="alert">Too light: white text on this color would be hard to read. Pick a darker one.</p>}
+      <label htmlFor="o-c2">Text color</label>
+      <div className="copy"><input id="o-c2" type="color" value={/^#[0-9a-f]{6}$/i.test(s.color_text) ? s.color_text : '#000000'} onChange={e => set({ color_text: e.target.value.toUpperCase() })} />
+        <input aria-label="Text color code" value={s.color_text} onChange={e => set({ color_text: e.target.value })} /></div>
+      {textLight && <p className="err" role="alert">Too light to read on a white page. Pick a darker one.</p>}
+      <div className="preview" aria-label="Preview" style={{ ['--plum' as string]: s.color_primary, ['--navy' as string]: s.color_text }}>
+        <div className="bar"><div className="t"><b>{s.short_name || 'Short name'}</b><span>Staff portal</span></div></div>
+        <div className="in"><b>How it will look</b><span className="pill">A label</span><button type="button" className="btn sm">A button</button></div>
+      </div>
+
+      <label htmlFor="o-warn">Warn Admins when storage is this full (percent)</label>
+      <input id="o-warn" inputMode="numeric" value={String(s.storage_warn_percent)} onChange={e => set({ storage_warn_percent: Number(e.target.value.replace(/\D/g, '')) })} />
+      <label htmlFor="o-days">Flag a request after it has waited this many days</label>
+      <input id="o-days" inputMode="numeric" value={String(s.pending_reminder_days)} onChange={e => set({ pending_reminder_days: Number(e.target.value.replace(/\D/g, '')) })} />
+      <p className="note">The logo, the app icon and the web address are part of how the portal is installed and are not changed here.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {note && <p className="note" role="status">{note}</p>}
+      <button className="btn" disabled={busy || tooLight || textLight}>{busy ? 'Saving…' : 'Save settings'}</button>
+    </form>
   );
 }

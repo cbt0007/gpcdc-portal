@@ -4,7 +4,7 @@ export type Role = 'viewer' | 'submitter' | 'manager' | 'director' | 'admin';
 export interface Me {
   user: { id: string; kind: 'staff' | 'outside'; email: string; display_name: string; role: Role; title: string | null;
           department: string | null; location: string | null; manager_name: string | null; permissions: string[] };
-  org: { org_name: string; short_name: string; tagline: string | null; color_primary: string; color_text: string; color_line: string };
+  org: { org_name: string; short_name: string; tagline: string | null; color_primary: string; color_text: string; color_line: string; pending_reminder_days?: number };
 }
 export interface Announcement { id: string; title: string; body: string; audience: string; pinned: boolean; requires_ack: boolean;
   posted_at: string; posted_by_name: string | null; acknowledged: boolean }
@@ -44,6 +44,7 @@ export interface StepDef { name: string; kind: 'approve' | 'record'; approver: '
 export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[];
   fields: FormField[]; line_label: string | null; line_fields: FormField[] | null; locked: { fields: string[]; lines: string[] } }
 export interface DocView { id: string; name: string; definition: { category: string; q: string; sort: string; dir: 'asc' | 'desc' } }
+export interface OrgSettings { org_name: string; short_name: string; tagline: string | null; color_primary: string; color_text: string; storage_warn_percent: number; pending_reminder_days: number }
 export class FormProblems extends Error { constructor(message: string, public problems: { path: string; message: string }[], public duplicate: boolean) { super(message); } }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -167,6 +168,8 @@ export const api = {
     addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
     updateListItem: (id: string, change: { label?: string; active?: boolean; owner_id?: string | null }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('admin/activity'),
+    settings: () => call<OrgSettings>('admin/settings'),
+    saveSettings: (change: Partial<OrgSettings>) => call<{ ok: true }>('admin/settings', { method: 'PATCH', body: JSON.stringify(change) }),
     processes: () => call<{ processes: AdminProcess[]; lists: { key: string; name: string }[] }>('admin/processes'),
     createProcess: (name: string, description: string) => call<{ key: string }>('admin/processes', { method: 'POST', body: JSON.stringify({ name, description }) }),
     saveQuestions: (key: string, fields: FormField[], line_fields: FormField[] | null) => call<{ ok: true }>(`admin/processes/${key}/questions`, { method: 'PUT', body: JSON.stringify({ fields, line_fields }) }),

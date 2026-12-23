@@ -3,6 +3,7 @@ import { HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
 import { cleanFields, cleanSteps, lockedKeys } from '../lib/forms';
 import { readJson, secured } from '../lib/http';
+import { cleanSettings } from '../lib/branding';
 
 // Admin, Forms: who can send each form and the steps it goes through.
 
@@ -113,4 +114,26 @@ app.http('admin-process-create', { methods: ['POST'], authLevel: 'anonymous', ro
   if (made.error) { await db().from('workflows').delete().eq('id', wf.id); throw made.error; }
   await db().from('audit_log').insert({ actor_id: user.id, action: 'process.create', entity: 'process', entity_id: made.data.id, detail: { key, name, prefix } });
   return { key };
+}) });
+
+// ---------------------------------------------------------------- organization settings
+
+const SETTINGS = 'org_name, short_name, tagline, color_primary, color_text, storage_warn_percent, pending_reminder_days, updated_at';
+
+// GET /api/admin/settings
+app.http('admin-settings', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/settings', handler: secured(async (_req, user) => {
+  admin(user);
+  return got(await db().from('org_settings').select(SETTINGS).single());
+}) });
+
+// PATCH /api/admin/settings: the organization's name, colors and two thresholds. Everything that makes this install "Greater Peace CDC" and not someone else.
+app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/settings', handler: secured(async (req, user) => {
+  admin(user);
+  const c = cleanSettings(await readJson(req));
+  if (!c.change) throw new HttpError(400, c.problem!);
+  const before = got(await db().from('org_settings').select(SETTINGS).single());
+  got(await db().from('org_settings').update({ ...c.change, updated_at: new Date().toISOString() }).eq('id', true));
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'settings.update', entity: 'org_settings', entity_id: null,
+    detail: { before: Object.fromEntries(Object.keys(c.change).map(k => [k, before[k]])), after: c.change } });
+  return { ok: true };
 }) });

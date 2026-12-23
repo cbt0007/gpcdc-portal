@@ -66,7 +66,7 @@ export default function Requests({ me, startId = '' }: { me: Me; startId?: strin
                 {r.status === 'in_progress'
                   ? <small>{r.step_name}: waiting on {r.waiting_on}{late >= 1 ? ` for ${late} ${late === 1 ? 'day' : 'days'}` : ''}</small>
                   : <span className={`pill ${STATUS[r.status].cls}`}>{STATUS[r.status].text}</span>}
-                {late >= 3 && <span className="pill warn">Waiting {late} days</span>}
+                {late >= (me.org.pending_reminder_days ?? 2) && <span className="pill warn">Waiting {late} {late === 1 ? 'day' : 'days'}</span>}
               </div>
             </button>
           );

@@ -291,3 +291,17 @@ test('saved views hold settings only', async () => {
   assert.equal(cleanView({ name: '   ' }), 'Give the view a name.');
   assert.equal((cleanView({ name: 'n'.repeat(200) }) as any).name.length, 60);
 });
+
+test('organization settings: names, readable colors, sensible thresholds', async () => {
+  const { cleanSettings, contrastOnWhite } = await import('../src/lib/branding');
+  assert.equal(contrastOnWhite('#000000'), 21); assert.equal(contrastOnWhite('#FFFFFF'), 1); assert.ok(contrastOnWhite('#420C41') > 14);
+  assert.deepEqual(cleanSettings({ org_name: '  Greater Peace  MBC ', short_name: 'GPMBC', tagline: '', color_primary: '#1b3a6b', color_text: '#111111', storage_warn_percent: 85, pending_reminder_days: 3, id: false, timezone: 'x' }).change,
+    { org_name: 'Greater Peace MBC', short_name: 'GPMBC', tagline: null, color_primary: '#1B3A6B', color_text: '#111111', storage_warn_percent: 85, pending_reminder_days: 3 });
+  const bad = (x: unknown) => cleanSettings(x).problem ?? '';
+  assert.match(bad({ color_primary: '#FFD400' }), /too light: white text/);
+  assert.match(bad({ color_text: '#888888' }), /too light to read/);
+  assert.match(bad({ color_primary: 'red; background:url(x)' }), /six-digit color code/);
+  assert.match(bad({ short_name: ' ' }), /cannot be blank/); assert.match(bad({ org_name: '' }), /needs a name/);
+  assert.match(bad({ storage_warn_percent: 10 }), /from 50 to 99/); assert.match(bad({ pending_reminder_days: 2.5 }), /whole number/);
+  assert.match(bad({ timezone: 'x' }), /Nothing to change/);
+});

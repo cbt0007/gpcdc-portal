@@ -4,7 +4,7 @@ import { secured } from '../lib/http';
 
 // GET /api/me: who I am, what I can do, and the organization's branding.
 app.http('me', { methods: ['GET'], authLevel: 'anonymous', route: 'me', handler: secured(async (_req, user) => {
-  const org = await db().from('org_settings').select('org_name, short_name, tagline, color_primary, color_text, color_line').single();
+  const org = await db().from('org_settings').select('org_name, short_name, tagline, color_primary, color_text, color_line, pending_reminder_days').single();
   if (org.error) throw org.error;
   let manager_name: string | null = null;
   if (user.manager_id) {

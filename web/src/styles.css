@@ -102,6 +102,12 @@ dl.line{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .viewbar{align-items:center}
 .viewbar .link{padding:4px 6px;font-size:13px}
 
+.preview{border:1px solid var(--line);border-radius:10px;overflow:hidden;color:var(--navy);margin-top:6px}
+.preview .bar{position:static;height:auto;padding:10px 14px;background:var(--plum)}
+.preview .in{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;background:var(--card)}
+.preview .pill{background:color-mix(in srgb,var(--plum) 9%,white)}
+.copy input[type=color]{flex:none;width:52px!important;height:40px;padding:2px!important}
+
 /* ---- wide screens: a computer or a tablet on its side ----
    The plum bar becomes a side menu, the page widens, lists run in columns and a request shows
    its details and its actions side by side. Nothing is removed: it is the same portal with more room. */
