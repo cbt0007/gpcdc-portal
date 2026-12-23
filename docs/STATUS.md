@@ -47,7 +47,7 @@ Last updated: December 22, 2026
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database changes `0005` to `0008` | Live in Supabase | 24 tables, all locked |
+| Database changes `0005` to `0009` | Live in Supabase | 24 tables, all locked |
 | Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
 | Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
 | Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
@@ -71,7 +71,23 @@ Admins get an Admin tab. Everyone else never sees it, and the API refuses the re
 | Activity: the 200 most recent actions, including every upload and every file opened | Built | Clicked through |
 | Upload screen | Checked | The click-through found and fixed a bug where picked files vanished from the list before they could be uploaded. Four files run: one large, one with a dropped connection carried on from 82%, one duplicate, one small. |
 
-Not in the admin screens yet: inviting outside users, editing organization settings (name, colors, warning level), reordering categories, building processes and workflows.
+Not in the admin screens yet: editing organization settings (name, colors, warning level), reordering categories, building processes and workflows.
+
+## Outside accounts (added 2026-12-22)
+
+For board members, the accounting firm and anyone else without a CDC work account.
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Admin makes an invite link for one email (Admin, People). Shown once, works once, no expiry. A new invite replaces an unused one. | Built | Clicked through in a phone-sized browser against a stand-in for the API |
+| The person opens the link, sets their own name and password (12 characters or more), and is signed in | Built | Clicked through: used or cancelled link refused, mismatched passwords caught before anything is sent, good link accepted |
+| The account starts with no access. An Admin ticks its add-on permissions under People. | Built | Outside account lands on Home with Home, Documents and Profile only |
+| Outside sign-in with email and password, checked by the portal API. The browser never talks to the sign-in service. | Built | Wrong password refused with one message for every kind of miss; right password signs in; stays signed in after a reload; the password is not kept on the device |
+| Forgotten password: an Admin sends a new invite link, which sets a new password on the same account | Built | Logic only |
+| Outside accounts are matched by sign-in id, not email; staff emails cannot be invited; one open invite per email | Live in Supabase (`0009`) | Run on a test database |
+| Against the real sign-in service (Supabase Auth) | Not checked | Needs the deployed API and its service key |
+
+One setting to change in Supabase before going live: Authentication, Sign In / Providers, turn off "Allow new users to sign up". The portal creates outside accounts itself, so nobody should be able to register on their own. A self-registered sign-in would have no portal account behind it and would be refused anyway; this closes the door properly.
 
 ## Setup progress
 

@@ -8,7 +8,11 @@ export default function Profile({ me }: { me: Me }) {
   return (
     <>
       <h1>My profile</h1>
-      <div className="card">
+      {u.kind === 'outside' ? <div className="card">
+        <h2 className="first">Your account</h2>
+        <dl className="kv"><dt>Name</dt><dd>{u.display_name}</dd><dt>Email</dt><dd>{u.email}</dd><dt>Access</dt><dd>{u.permissions.length ? u.permissions.map(p => p.replace(/_/g, ' ')).join(', ') : 'Nothing switched on yet'}</dd></dl>
+        <p className="note">This is an outside account. {u.permissions.length ? 'To change your password, ask the person who invited you for a new invite link.' : 'The person who invited you still needs to switch on what you should see.'}</p>
+      </div> : <><div className="card">
         <h2 className="first">From your employee record</h2>
         <dl className="kv">
           <dt>Name</dt><dd>{u.display_name}</dd>
@@ -25,7 +29,7 @@ export default function Profile({ me }: { me: Me }) {
           <dt>Role</dt><dd>{ROLE[u.role]}</dd>
           <dt>Extra access</dt><dd>{u.permissions.length ? u.permissions.map(p => p.replace(/_/g, ' ')).join(', ') : 'None'}</dd>
         </dl>
-      </div>
+      </div></>}
       <button className="btn alt" onClick={() => signOut()}>Sign out</button>
     </>
   );

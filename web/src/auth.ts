@@ -26,12 +26,52 @@ async function init() {
   await ready;
 }
 
-export async function isSignedIn(): Promise<boolean> { await init(); return Boolean(msal?.getActiveAccount()); }
+// Outside accounts (board members, the accounting firm) sign in with email and password through the portal's own API.
+// Their sign-in is kept on this device so the installed app stays signed in.
+interface OutsideSession { access_token: string; refresh_token: string; expires_at: number }
+const KEY = 'portal.outside';
+function readOutside(): OutsideSession | null {
+  try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null'); return s?.access_token && s?.refresh_token ? s : null; } catch { return null; }
+}
+function writeOutside(s: OutsideSession | null) {
+  try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch { /* private browsing: stays signed in for this visit only */ }
+  memory = s;
+}
+let memory: OutsideSession | null = readOutside();
+export const isOutside = () => Boolean(memory);
+
+async function post(path: string, body: unknown): Promise<any> {
+  const res = await fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error ?? 'The portal could not be reached. Check your connection and try again.');
+  return out;
+}
+export async function outsideSignIn(email: string, password: string): Promise<void> { writeOutside(await post('outside/sign-in', { email, password })); }
+export async function acceptInvite(token: string, display_name: string, password: string): Promise<string> { return (await post('outside/accept', { token, display_name, password })).email; }
+export async function readInvite(token: string): Promise<{ email: string; display_name: string | null; returning: boolean }> {
+  const res = await fetch(`/api/outside/invite?token=${encodeURIComponent(token)}`);
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error ?? 'The invite could not be checked. Check your connection and try again.');
+  return out;
+}
+let refreshing: Promise<void> | null = null;
+async function outsideToken(): Promise<string> {
+  if (!memory) throw new Error('Not signed in');
+  if (memory.expires_at * 1000 - Date.now() < 60_000) {
+    refreshing ??= post('outside/refresh', { refresh_token: memory.refresh_token }).then(writeOutside, () => writeOutside(null)).finally(() => { refreshing = null; });
+    await refreshing;
+    if (!memory) throw new Error('Not signed in');
+  }
+  return memory.access_token;
+}
+
+export async function isSignedIn(): Promise<boolean> { if (memory) return true; await init(); return Boolean(msal?.getActiveAccount()); }
 export async function signIn(): Promise<void> { await init(); await msal!.loginRedirect({ scopes, prompt: 'select_account' }); }
-export async function signOut(): Promise<void> { await init(); await msal!.logoutRedirect(); }
+export async function signOut(): Promise<void> { if (memory) { writeOutside(null); location.assign('/'); return; } await init(); await msal!.logoutRedirect(); }
 
 /** The ID token proves who the person is. The API checks it on every request. */
 export async function getToken(): Promise<string> {
+  if (memory) return outsideToken();
   await init();
   const account = msal!.getActiveAccount();
   if (!account) throw new Error('Not signed in');
@@ -40,4 +80,10 @@ export async function getToken(): Promise<string> {
     if (e instanceof InteractionRequiredAuthError) { await msal!.acquireTokenRedirect({ scopes, account }); }
     throw e;
   }
+}
+
+/** The headers every API request carries: who is calling, and which kind of account. */
+export async function authHeaders(): Promise<Record<string, string>> {
+  const token = await getToken();
+  return memory ? { 'X-Portal-Token': `Bearer ${token}`, 'X-Portal-Account': 'outside' } : { 'X-Portal-Token': `Bearer ${token}` };
 }

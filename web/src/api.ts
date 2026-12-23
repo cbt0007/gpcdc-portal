@@ -1,4 +1,4 @@
-import { getToken } from './auth';
+import { authHeaders } from './auth';
 
 export type Role = 'viewer' | 'submitter' | 'manager' | 'director' | 'admin';
 export interface Me {
@@ -23,8 +23,7 @@ export interface Activity { id: number; at: string; action: string; who: string;
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await getToken();
-  const res = await fetch(`/api/${path}`, { ...init, headers: { 'Content-Type': 'application/json', 'X-Portal-Token': `Bearer ${token}`, ...(init.headers ?? {}) } });
+  const res = await fetch(`/api/${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...(init.headers ?? {}) } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, body.error ?? 'The portal could not be reached. Check your connection and try again.');
   return body as T;
@@ -54,7 +53,7 @@ export class StoppedError extends ApiError {
  */
 export async function uploadFile(file: File, opts: { categoryId: string; tags?: string[]; expiresOn?: string; allowDuplicate?: boolean; resumeId?: string;
   onProgress?: (fraction: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string }> {
-  const token = async () => ({ 'X-Portal-Token': `Bearer ${await getToken()}` });
+  const token = authHeaders;
   let uploadId = opts.resumeId ?? '', at = 0, chunk = 10 * CHUNK_UNIT;
 
   if (uploadId) {
@@ -93,12 +92,12 @@ export async function uploadFile(file: File, opts: { categoryId: string; tags?: 
 
 /** Gives up on an upload that stopped partway and clears what was sent. */
 export async function cancelUpload(uploadId: string): Promise<void> {
-  await fetch(`/api/uploads/${uploadId}`, { method: 'DELETE', headers: { 'X-Portal-Token': `Bearer ${await getToken()}` } }).catch(() => undefined);
+  await fetch(`/api/uploads/${uploadId}`, { method: 'DELETE', headers: await authHeaders() }).catch(() => undefined);
 }
 
 /** Fetches a document through the portal API and opens it (PDFs and images) or saves it (everything else). */
 export async function openDocument(doc: { id: string; name: string }): Promise<void> {
-  const res = await fetch(`/api/documents/${doc.id}/download`, { headers: { 'X-Portal-Token': `Bearer ${await getToken()}` } });
+  const res = await fetch(`/api/documents/${doc.id}/download`, { headers: await authHeaders() });
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new ApiError(res.status, b.error ?? 'The file could not be opened.'); }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -133,6 +132,9 @@ export const api = {
     addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
     updateListItem: (id: string, change: { label?: string; active?: boolean }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('admin/activity'),
+    invites: () => call<{ invites: { id: string; email: string; created_at: string }[] }>('admin/invites'),
+    createInvite: (email: string) => call<{ id: string; email: string; token: string; resets_password: boolean }>('admin/invites', { method: 'POST', body: JSON.stringify({ email }) }),
+    cancelInvite: (id: string) => call<{ ok: true }>(`admin/invites/${id}`, { method: 'DELETE' }),
   },
   storage: () => call<{ used_bytes: number; total_bytes: number; percent_used: number; warn_at_percent: number; warning: boolean }>('storage'),
 };

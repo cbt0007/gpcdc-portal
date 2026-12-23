@@ -11,3 +11,14 @@ export function db(): SupabaseClient {
   }
   return client;
 }
+
+/**
+ * A throwaway connection for checking one person's password or refreshing their sign-in.
+ * Never use db() for that: signing a person in on the shared connection would make every
+ * later database call run as that person.
+ */
+export function signInClient(): SupabaseClient {
+  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_KEY;
+  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_KEY must be set in the API settings.');
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+}

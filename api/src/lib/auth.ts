@@ -36,7 +36,7 @@ export async function requireUser(authHeader: string | null, scheme: string | nu
     // Outside users: a portal-only account, checked with Supabase's own sign-in.
     const { data, error } = await db().auth.getUser(token);
     if (error || !data.user?.email) throw new HttpError(401, 'Your sign-in has expired. Sign in again.');
-    const found = await db().from('users').select('*').eq('kind', 'outside').eq('email', data.user.email.toLowerCase()).maybeSingle();
+    const found = await db().from('users').select('*').eq('kind', 'outside').eq('auth_user_id', data.user.id).maybeSingle();
     if (found.error) throw found.error;
     row = found.data;                      // no row means the account was never invited
   } else {

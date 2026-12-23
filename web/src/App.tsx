@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, Me } from './api';
-import { configured, isSignedIn, signIn, signOut } from './auth';
+import { acceptInvite, configured, isSignedIn, outsideSignIn, readInvite, signIn, signOut } from './auth';
 import Home from './pages/Home';
 import Documents from './pages/Documents';
 import Profile from './pages/Profile';
@@ -19,6 +19,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('home');
+  const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
     if (!configured) return;
@@ -32,9 +33,10 @@ export default function App() {
     })();
   }, []);
 
+  if (invite) return <Splash><AcceptInvite token={invite} /></Splash>;
   if (state === 'setup') return <Splash><p>The portal has not been connected to Microsoft sign-in yet. Set the two values in <code>web/.env.example</code> and rebuild.</p></Splash>;
   if (state === 'loading') return <Splash><p>Opening the portal…</p></Splash>;
-  if (state === 'signed-out') return <Splash><p>Sign in with your Greater Peace CDC work account.</p><button className="btn light" onClick={() => signIn()}>Sign in with Microsoft</button></Splash>;
+  if (state === 'signed-out') return <Splash><p>Sign in with your Greater Peace CDC work account.</p><button className="btn light" onClick={() => signIn()}>Sign in with Microsoft</button><OutsideSignIn /></Splash>;
   if (state === 'error' || !me) return <Splash><p role="alert">{error}</p><button className="btn light" onClick={() => location.reload()}>Try again</button><button className="link light" onClick={() => signOut()}>Sign out</button></Splash>;
 
   const isAdmin = me.user.kind === 'staff' && me.user.role === 'admin';   // the API checks this again on every admin request
@@ -42,7 +44,7 @@ export default function App() {
     <div className="app">
       <header className="bar">
         <img src="/favicon.svg" alt="" width={36} height={36} />
-        <div className="t"><b>{me.org.short_name}</b><span>Staff portal</span></div>
+        <div className="t"><b>{me.org.short_name}</b><span>{me.user.kind === 'outside' ? 'Portal' : 'Staff portal'}</span></div>
       </header>
       <main>
         {tab === 'home' && <Home me={me} />}
@@ -63,4 +65,57 @@ export default function App() {
 
 function Splash({ children }: { children: React.ReactNode }) {
   return <div className="splash"><img src="/logo-white.svg" alt="Greater Peace Community Development Corporation" />{children}</div>;
+}
+
+/** Board members and outside partners: email and password, checked by the portal. */
+function OutsideSignIn() {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  if (!open) return <button className="link light" onClick={() => setOpen(true)}>Board member or outside partner? Sign in with email</button>;
+  return (
+    <form className="door" onSubmit={async e => {
+      e.preventDefault(); setBusy(true); setError('');
+      try { await outsideSignIn(email, password); location.assign('/'); }
+      catch (err) { setError(err instanceof Error ? err.message : 'Sign-in did not work. Try again.'); setBusy(false); }
+    }}>
+      <label htmlFor="o-email">Email</label>
+      <input id="o-email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
+      <label htmlFor="o-pass">Password</label>
+      <input id="o-pass" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+      {error && <p className="err" role="alert">{error}</p>}
+      <button className="btn light" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <p className="small">Forgot your password? Ask the person who invited you for a new invite link.</p>
+    </form>
+  );
+}
+
+/** The page an invite link opens: the person sets their own name and password. */
+function AcceptInvite({ token }: { token: string }) {
+  const [inv, setInv] = useState<{ email: string; display_name: string | null; returning: boolean } | null>(null);
+  const [name, setName] = useState(''); const [password, setPassword] = useState(''); const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [dead, setDead] = useState('');
+  useEffect(() => { readInvite(token).then(i => { setInv(i); setName(i.display_name ?? ''); }).catch(e => setDead(e instanceof Error ? e.message : 'This invite could not be opened.')); }, [token]);
+  if (dead) return <><p role="alert">{dead}</p><button className="btn light" onClick={() => location.assign('/')}>Go to sign-in</button></>;
+  if (!inv) return <p>Checking your invite…</p>;
+  return (
+    <form className="door" onSubmit={async e => {
+      e.preventDefault(); setError('');
+      if (password !== again) { setError('The two passwords do not match.'); return; }
+      setBusy(true);
+      try { await acceptInvite(token, name, password); await outsideSignIn(inv.email, password); location.assign('/'); }
+      catch (err) { setError(err instanceof Error ? err.message : 'That did not work. Try again.'); setBusy(false); }
+    }}>
+      <p>{inv.returning ? 'Set a new password for' : 'You have been invited to the Greater Peace CDC portal as'} <b>{inv.email}</b>.</p>
+      <label htmlFor="i-name">Your name</label>
+      <input id="i-name" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required />
+      <label htmlFor="i-pass">Choose a password (at least 12 characters)</label>
+      <input id="i-pass" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required minLength={12} />
+      <label htmlFor="i-again">Type it again</label>
+      <input id="i-again" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} required />
+      {error && <p className="err" role="alert">{error}</p>}
+      <button className="btn light" disabled={busy}>{busy ? 'Setting up…' : inv.returning ? 'Save new password' : 'Create my account'}</button>
+      {!inv.returning && <p className="small">Your account starts with no access. The person who invited you will switch on what you need.</p>}
+    </form>
+  );
 }

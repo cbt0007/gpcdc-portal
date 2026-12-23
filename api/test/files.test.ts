@@ -93,3 +93,20 @@ test('upload, download and quota against a stand-in for OneDrive', async () => {
   assert.deepEqual(await graph.quota(), { used: 250, total: 1000, remaining: 750 });
   assert.equal(od.calls.filter(c => c.url.includes('/oauth2/')).length, 1, 'the sign-in token is reused, not fetched per call');
 });
+
+test('invites and passwords', async () => {
+  const { cleanEmail, hashInviteToken, newInviteToken, passwordProblem } = await import('../src/lib/invites');
+  const a = newInviteToken(), b = newInviteToken();
+  assert.notEqual(a.token, b.token);
+  assert.equal(a.token.length, 43, '32 random bytes');
+  assert.equal(hashInviteToken(a.token), a.hash);
+  assert.notEqual(a.hash, a.token, 'only the fingerprint is stored');
+  assert.equal(cleanEmail('  Board.Member@Example.COM '), 'board.member@example.com');
+  assert.equal(cleanEmail('not an email'), null);
+  assert.equal(cleanEmail('a@b'), null);
+  assert.equal(passwordProblem('correct horse battery', 'x@example.com'), null);
+  assert.match(passwordProblem('short', 'x@example.com')!, /12 characters/);
+  assert.match(passwordProblem('aaaaaaaaaaaaaa', 'x@example.com')!, /repeats/);
+  assert.match(passwordProblem('boardmember-2026!', 'boardmember@example.com')!, /email address/);
+  assert.match(passwordProblem('Password12345', 'x@example.com')!, /easy to guess/);
+});

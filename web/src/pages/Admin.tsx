@@ -49,6 +49,7 @@ function People({ me }: { me: Me }) {
   return (
     <>
       <p className="note">People appear here after their first sign-in. Everyone starts as a Viewer. Name, title and manager come from BambooHR and Microsoft and are not changed here.</p>
+      <Invites onChange={load} />
       <div className="form bare"><label htmlFor="a-q">Find a person</label><input id="a-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or email" /></div>
       {error && <p className="err" role="alert">{error}</p>}
       {users === null && !error && <p className="note">Loading…</p>}
@@ -88,6 +89,48 @@ function People({ me }: { me: Me }) {
         ))}
       </div>
     </>
+  );
+}
+
+/** Outside people (board members, the accounting firm) come in by invite link and set their own password. */
+function Invites({ onChange }: { onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [link, setLink] = useState<{ email: string; url: string; reset: boolean } | null>(null);
+  const [pending, setPending] = useState<{ id: string; email: string; created_at: string }[]>([]);
+  const [copied, setCopied] = useState(false);
+  const load = () => api.admin.invites().then(r => setPending(r.invites)).catch(() => undefined);
+  const { error, setError, busy, save } = useSaver(() => { load(); onChange(); });
+  useEffect(() => { load(); }, []);
+  if (!open) return <div className="chips"><button className="btn sm alt" onClick={() => setOpen(true)}>Invite an outside person{pending.length ? ` (${pending.length} waiting)` : ''}</button></div>;
+  return (
+    <div className="card form">
+      <b>Invite an outside person</b>
+      <p className="note">For board members, the accounting firm and others without a CDC work account. They set their own name and password from the link. The account starts with no access: come back here afterward and tick the add-on permissions they should have.</p>
+      <label htmlFor="v-email">Their email address</label>
+      <input id="v-email" type="email" value={email} onChange={e => { setEmail(e.target.value); setError(''); }} placeholder="name@example.com" />
+      <button className="btn" disabled={busy} onClick={() => save(async () => {
+        const r = await api.admin.createInvite(email);
+        setLink({ email: r.email, url: `${location.origin}/#invite=${r.token}`, reset: r.resets_password }); setEmail(''); setCopied(false);
+      })}>Make invite link</button>
+      {error && <p className="err" role="alert">{error}</p>}
+      {link && <>
+        <b>Link for {link.email}</b>
+        <div className="copy">
+          <input readOnly value={link.url} aria-label={`Invite link for ${link.email}`} onFocus={e => e.target.select()} />
+          <button className="btn sm" onClick={async () => { try { await navigator.clipboard.writeText(link.url); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy'}</button>
+        </div>
+        <p className="note">Send this link to them yourself. It works once and is not shown again. {link.reset ? 'They already have an account, so this link lets them set a new password.' : 'Anyone who has the link can create the account, so send it only to that person.'}</p>
+      </>}
+      {pending.length > 0 && <>
+        <b>Waiting to be used</b>
+        <div className="list">{pending.map(p => (
+          <div key={p.id} className="row"><div className="m"><b>{p.email}</b><small>Invited {when(p.created_at)}</small></div>
+            <button className="btn sm alt" disabled={busy} onClick={() => save(async () => { await api.admin.cancelInvite(p.id); if (link?.email === p.email) setLink(null); })} aria-label={`Cancel the invite for ${p.email}`}>Cancel</button></div>
+        ))}</div>
+      </>}
+      <button className="btn sm alt" onClick={() => { setOpen(false); setLink(null); }}>Close</button>
+    </div>
   );
 }
 
@@ -244,6 +287,7 @@ function Storage() {
 const ACTION: Record<string, string> = {
   'document.upload': 'uploaded', 'document.view': 'opened', 'user.first_sign_in': 'signed in for the first time', 'user.update': 'changed a person\'s role or account',
   'permission.set': 'changed a person\'s add-on permissions', 'permission.create': 'added the permission', 'permission.roles': 'changed which roles get a permission',
+  'invite.create': 'invited', 'invite.cancel': 'cancelled the invite for', 'invite.accept': 'accepted an invite as', 'invite.password_reset': 'set a new password as', 'outside.sign_in': 'signed in',
   'category.create': 'added the category', 'category.update': 'changed the category', 'list_item.create': 'added a list item:', 'list_item.update': 'changed a list item',
 };
 function ActivityLog() {

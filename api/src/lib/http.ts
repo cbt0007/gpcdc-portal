@@ -20,6 +20,23 @@ export function secured(handler: Handler) {
   };
 }
 
+type OpenHandler = (req: HttpRequest, ctx: InvocationContext) => Promise<HttpResponseInit | unknown>;
+
+/** For the few endpoints a person reaches before they are signed in: outside sign-in and accepting an invite. */
+export function open(handler: OpenHandler) {
+  return async (req: HttpRequest, ctx: InvocationContext): Promise<HttpResponseInit> => {
+    try {
+      const out = await handler(req, ctx);
+      if (out && typeof out === 'object' && ('status' in out || 'jsonBody' in out || 'body' in out)) return out as HttpResponseInit;
+      return { status: 200, jsonBody: out, headers: { 'Cache-Control': 'no-store' } };
+    } catch (e) {
+      if (e instanceof HttpError) return { status: e.status, jsonBody: { error: e.message } };
+      ctx.error(e);
+      return { status: 500, jsonBody: { error: 'Something went wrong on our side. Try again, and tell an Admin if it keeps happening.' } };
+    }
+  };
+}
+
 export async function readJson<T>(req: HttpRequest): Promise<T> {
   try { return (await req.json()) as T; } catch { throw new HttpError(400, 'The request was not readable.'); }
 }
