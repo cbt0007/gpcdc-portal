@@ -332,7 +332,7 @@ function Forms() {
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); api.admin.users().then(r => setStaff(r.users.filter(u => u.kind === 'staff' && u.active))).catch(() => undefined); }, []);
   const p = procs?.find(x => x.key === open);
-  const edit = (i: number, change: Partial<StepDef>) => { setSteps(s => s.map((x, j) => j === i ? { ...x, ...change } : x)); setSaved(''); };
+  const edit = (i: number, change: Partial<StepDef>) => { setSteps(s => s.map((x, j) => j === i ? { ...x, ...change } : x)); setSaved(''); setError(''); };
   const move = (i: number, by: number) => { setSteps(s => { const n = [...s]; [n[i], n[i + by]] = [n[i + by], n[i]]; return n; }); setSaved(''); };
   const blank: StepDef = { name: '', kind: 'approve', approver: 'manager', approver_role: null, approver_user: null, condition: null, on_reject: 'to_submitter', record_fields: null, action_key: null };
   const goesTo = (s: StepDef) => s.approver === 'manager' ? "the sender's manager" : s.approver === 'role' ? `${ROLE[s.approver_role ?? 'admin']}s and above` : staff.find(u => u.id === s.approver_user)?.display_name ?? 'a named person';
@@ -366,7 +366,7 @@ function Forms() {
       <h2>Steps</h2>
       <p className="note">Steps happen in order. These rules sit on top of every step: an Admin can act on any step, the Executive Director can approve anyone's request but their own, and the Executive Director's own requests go to a Board Approver.</p>
       {steps.map((s, i) => (
-        <fieldset key={i} className="line">
+        <fieldset key={i} className="line form">
           <legend>Step {i + 1}</legend>
           <label htmlFor={`s${i}-name`}>Name</label>
           <input id={`s${i}-name`} value={s.name} onChange={e => edit(i, { name: e.target.value })} placeholder="For example: Manager approval" />

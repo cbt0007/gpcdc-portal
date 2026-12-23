@@ -77,3 +77,4 @@ dl.line{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .total{font-size:17px;text-align:right;margin:4px 0}
 .form textarea{font:inherit}
 .tabs button{min-width:0}
+.line .btns>input,.line .btns>select{flex:1;min-width:0}
