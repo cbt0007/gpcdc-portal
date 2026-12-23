@@ -65,9 +65,25 @@ Push to `main` (or run the Deploy portal workflow). Open the site and sign in wi
 Admin's account. That account becomes the first Admin. Everyone else who signs in starts as a
 Viewer until an Admin gives them a role.
 
-### 6. Subdomain
-The portal's address is `portal.greaterpeacecdc.org`. Add it as a custom domain on the Static Web App, then add the CNAME record it shows
-you at the DNS host for greaterpeacecdc.org. Add the new address as a redirect URI in step 2.
+### 6. Subdomain (DNS)
+The portal's address is `portal.greaterpeacecdc.org`. One DNS record at GoDaddy does it. It can only be
+added once the Static Web App exists, because the record points at the address Azure gives the app.
+
+1. Azure portal, the Static Web App, **Overview**: copy its URL (something like `name-123.azurestaticapps.net`).
+2. GoDaddy, greaterpeacecdc.org, **DNS**, Add record:
+   - Type `CNAME`, Name `portal`, Value the address from step 1 (no `https://`, no trailing slash), TTL default.
+3. Azure portal, the Static Web App, **Custom domains**, **+ Add**, **Custom domain on other DNS**:
+   enter `portal.greaterpeacecdc.org`, hostname record type **CNAME**, Add. Azure checks the record and
+   issues the HTTPS certificate itself, free, and renews it.
+4. If validation sits at "Validating" for more than an hour, check whether the domain has any `CAA` records at
+   GoDaddy. If it does, add one more: Type `CAA`, Name `@`, Value `0 issue "digicert.com"`. Azure's certificates
+   come from DigiCert and a CAA list that leaves it out blocks them. A domain with no CAA records needs nothing.
+5. Then use the new address everywhere it is named:
+   - Entra app registration: add `https://portal.greaterpeacecdc.org` as a redirect URI (step 2).
+   - Google client redirect and `GOOGLE_REDIRECT_URI` (step 10).
+
+Nothing else in DNS changes. The existing website, email (MX, SPF) and Microsoft 365 records are not touched,
+and portal email is sent through the Microsoft 365 mailbox, so it needs no mail records of its own.
 
 ### 7. Portal account, mailbox and aliases
 The portal's files live in one dedicated account's OneDrive, and the same account's mailbox sends
