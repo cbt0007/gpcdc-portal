@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Import from './Import';
-import { api, ApiError, cancelUpload, Category, Doc, DuplicateError, openDocument, StoppedError, uploadFile } from '../api';
+import { api, ApiError, cancelUpload, Category, Doc, DocView, DuplicateError, openDocument, StoppedError, uploadFile } from '../api';
 
 type Job = { key: number; file: File; state: 'ready' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string; tags: string; uploadId?: string };
 const tagList = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
+type SortKey = 'created_at' | 'name' | 'category_name' | 'size_bytes' | 'uploaded_by_name';
+const COLUMNS: { key: SortKey; label: string }[] = [{ key: 'name', label: 'Name' }, { key: 'category_name', label: 'Category' }, { key: 'created_at', label: 'Added' }, { key: 'size_bytes', label: 'Size' }, { key: 'uploaded_by_name', label: 'Added by' }];
 
 export default function Documents({ startCategory = '', importResult = '' }: { startCategory?: string; importResult?: string }) {
   const [showImport, setShowImport] = useState(!!importResult);
@@ -24,6 +26,26 @@ export default function Documents({ startCategory = '', importResult = '' }: { s
   const picker = useRef<HTMLInputElement>(null);
   const [told, setTold] = useState('');
   const [telling, setTelling] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'created_at', dir: 'desc' });
+  const [views, setViews] = useState<DocView[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [viewName, setViewName] = useState('');
+  const [viewNote, setViewNote] = useState('');
+  const loadViews = () => api.views().then(r => setViews(r.views)).catch(() => undefined);
+  useEffect(() => { loadViews(); }, []);
+  // A view counts as "on" while the screen still matches it. Change anything and it is just a starting point.
+  const activeView = views.find(v => v.definition.category === cat && v.definition.q === q.trim() && v.definition.sort === sort.key && v.definition.dir === sort.dir);
+  const sortBy = (key: SortKey) => setSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'created_at' || key === 'size_bytes' ? 'desc' : 'asc' });
+  const sorted = docs && [...docs].sort((a, b) => {
+    const x = a[sort.key], y = b[sort.key];
+    const n = x == null ? (y == null ? 0 : 1) : y == null ? -1 : typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y), 'en', { sensitivity: 'base', numeric: true });
+    return x == null || y == null ? n : sort.dir === 'asc' ? n : -n;   // blanks always go last
+  });
+  async function saveView() {
+    setViewNote('');
+    try { const r = await api.saveView(viewName, { category: cat, q: q.trim(), sort: sort.key, dir: sort.dir }); setNaming(false); setViewName(''); await loadViews(); setViewNote(r.replaced ? 'View updated.' : 'View saved.'); }
+    catch (e) { setViewNote(e instanceof ApiError ? e.message : 'The view did not save. Try again.'); }
+  }
 
   const uploadable = cats.filter(c => c.can_upload);
   const loadCats = () => api.categories().then(r => setCats(r.categories)).catch(e => setError(e instanceof ApiError ? e.message : 'Categories could not be loaded.'));
@@ -162,20 +184,52 @@ export default function Documents({ startCategory = '', importResult = '' }: { s
         <button className={`chip ${cat === '' ? 'on' : ''}`} onClick={() => setCat('')}>All</button>
         {cats.map(c => <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.name} ({c.document_count})</button>)}
       </div>
+      <div className="chips viewbar">
+        {views.map(v => <button key={v.id} className={`chip view ${activeView?.id === v.id ? 'on' : ''}`} aria-pressed={activeView?.id === v.id}
+          onClick={() => { setCat(v.definition.category); setQ(v.definition.q); setSort({ key: v.definition.sort as SortKey, dir: v.definition.dir }); setViewNote(''); }}>★ {v.name}</button>)}
+        {activeView ? <button className="link" onClick={async () => { try { await api.deleteView(activeView.id); await loadViews(); setViewNote('View deleted.'); } catch { setViewNote('The view was not deleted. Try again.'); } }}>Delete this view</button>
+          : !naming && <button className="link" onClick={() => { setNaming(true); setViewNote(''); }}>Save this as a view</button>}
+      </div>
+      {naming && <div className="card form">
+        <label htmlFor="v-name">Name for this view</label>
+        <input id="v-name" value={viewName} onChange={e => setViewName(e.target.value)} placeholder="For example: December payroll" />
+        <p className="note">Saves the category, the search and the sort order you have now. Only you see your views.</p>
+        <div className="btns"><button className="btn" onClick={saveView}>Save view</button><button className="btn alt" onClick={() => setNaming(false)}>Cancel</button></div>
+      </div>}
+      {viewNote && <p className="note" role="status">{viewNote}</p>}
+      <div className="form bare sortpick">
+        <label htmlFor="d-sort">Sort by</label>
+        <select id="d-sort" value={`${sort.key}:${sort.dir}`} onChange={e => { const [key, dir] = e.target.value.split(':'); setSort({ key: key as SortKey, dir: dir as 'asc' | 'desc' }); }}>
+          <option value="created_at:desc">Newest first</option><option value="created_at:asc">Oldest first</option><option value="name:asc">Name, A to Z</option><option value="name:desc">Name, Z to A</option>
+          <option value="category_name:asc">Category</option><option value="size_bytes:desc">Largest first</option><option value="size_bytes:asc">Smallest first</option><option value="uploaded_by_name:asc">Added by</option>
+          {!['created_at:desc', 'created_at:asc', 'name:asc', 'name:desc', 'category_name:asc', 'size_bytes:desc', 'size_bytes:asc', 'uploaded_by_name:asc'].includes(`${sort.key}:${sort.dir}`) && <option value={`${sort.key}:${sort.dir}`}>{COLUMNS.find(c => c.key === sort.key)?.label}, reversed</option>}
+        </select>
+      </div>
       {error && <p className="err" role="alert">{error}</p>}
       {docs === null && !error && <p className="note">Loading…</p>}
-      {docs?.length === 0 && <div className="card note">{uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
-      <div className="list">
-        {docs?.map(d => (
-          <div key={d.id} className="row">
-            <div className="m"><b>{d.name}</b>
-              <small>{[d.category_name, new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), size(d.size_bytes), d.uploaded_by_name].filter(Boolean).join(' · ')}</small>
-              <div className="chips">{d.tags.map(t => <button key={t} className="chip" onClick={() => setQ(t)} aria-label={`Show documents tagged ${t}`}>{t}</button>)}{d.expires_on && <span className="pill warn">Expires {d.expires_on}</span>}</div>
-            </div>
-            <button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button>
-          </div>
-        ))}
-      </div>
+      {docs?.length === 0 && <div className="card note">{q.trim() || cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
+      {sorted && sorted.length > 0 && <table className="docs">
+        <caption className="note">{sorted.length === 500 ? 'Showing the first 500. Narrow it with a search or a category.' : `${sorted.length} ${sorted.length === 1 ? 'document' : 'documents'}`}</caption>
+        <thead><tr>
+          {COLUMNS.slice(0, 2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
+          <th scope="col">Tags</th>
+          {COLUMNS.slice(2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
+          <th scope="col"><span className="sr">Open</span></th>
+        </tr></thead>
+        <tbody>
+          {sorted.map(d => (
+            <tr key={d.id}>
+              <th scope="row" className="n">{d.name}{d.expires_on && <> <span className="pill warn">Expires {d.expires_on}</span></>}</th>
+              <td className="meta">{d.category_name}</td>
+              <td className="tags"><div className="chips">{d.tags.map(t => <button key={t} className="chip" onClick={() => setQ(t)} aria-label={`Show documents tagged ${t}`}>{t}</button>)}</div></td>
+              <td className="meta">{new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+              <td className="meta num">{size(d.size_bytes)}</td>
+              <td className="meta">{d.uploaded_by_name}</td>
+              <td className="go"><button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>}
     </>
   );
 }

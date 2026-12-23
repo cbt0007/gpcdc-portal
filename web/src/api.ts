@@ -43,6 +43,7 @@ export interface StepDef { name: string; kind: 'approve' | 'record'; approver: '
   condition: { field: 'total'; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step'; record_fields: { key?: string; label: string; kind?: string; required?: boolean }[] | null; action_key: string | null }
 export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[];
   fields: FormField[]; line_label: string | null; line_fields: FormField[] | null; locked: { fields: string[]; lines: string[] } }
+export interface DocView { id: string; name: string; definition: { category: string; q: string; sort: string; dir: 'asc' | 'desc' } }
 export class FormProblems extends Error { constructor(message: string, public problems: { path: string; message: string }[], public duplicate: boolean) { super(message); } }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -143,6 +144,9 @@ export const api = {
     const s = new URLSearchParams(); if (category) s.set('category', category); if (q) s.set('q', q);
     return call<{ documents: Doc[] }>(`documents${s.size ? `?${s}` : ''}`);
   },
+  views: () => call<{ views: DocView[] }>('views'),
+  saveView: (name: string, definition: DocView['definition']) => call<{ id: string; replaced: boolean }>('views', { method: 'POST', body: JSON.stringify({ name, definition }) }),
+  deleteView: (id: string) => call<{ ok: true }>(`views/${id}`, { method: 'DELETE' }),
   notifications: () => call<{ notifications: Notice[]; unread: number; push_available: boolean; public_key: string | null }>('notifications'),
   markRead: (id?: string) => call<{ ok: true }>('notifications/read', { method: 'POST', body: JSON.stringify({ id }) }),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }) => call<{ ok: true }>('push/subscribe', { method: 'POST', body: JSON.stringify(sub) }),

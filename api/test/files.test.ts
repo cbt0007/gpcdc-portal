@@ -281,3 +281,13 @@ test('questions builder: what an Admin may save', async () => {
   const k = send([...all, { label: '2026 budget code', kind: 'text' }, { label: 'Notes', kind: 'text' }]).fields!;
   assert.deepEqual(k.slice(-2).map(f => f.key), ['q_2026_budget_code', 'notes_2'], 'keys always start with a letter and never collide');
 });
+
+test('saved views hold settings only', async () => {
+  const { cleanView } = await import('../src/functions/documents');
+  const C = '11111111-1111-4111-8111-111111111111';
+  assert.deepEqual(cleanView({ name: '  December   payroll ', definition: { category: C, q: ' payroll ', sort: 'name', dir: 'asc', documents: ['x'], owner_id: 'someone' } }),
+    { name: 'December payroll', definition: { category: C, q: 'payroll', sort: 'name', dir: 'asc' } });
+  assert.deepEqual(cleanView({ name: 'x', definition: { category: "' or 1=1", sort: 'drop table', dir: 'sideways' } }), { name: 'x', definition: { category: '', q: '', sort: 'created_at', dir: 'desc' } });
+  assert.equal(cleanView({ name: '   ' }), 'Give the view a name.');
+  assert.equal((cleanView({ name: 'n'.repeat(200) }) as any).name.length, 60);
+});
