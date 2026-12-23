@@ -228,6 +228,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
       <div className="detail">
       {r.act && <div className="card form d-act">
         <b>{r.act.name}</b>
+        {r.act.posts_to_bamboohr && <p className="note">Post to BambooHR adds this time to the person's timesheet there. If BambooHR refuses, nothing changes here and you are told why.</p>}
         {r.act.fields.map(f => <div key={f.key} className="form bare">
           <label htmlFor={`a-${f.key}`}>{f.label}</label>
           <input id={`a-${f.key}`} type={f.kind === 'date' ? 'date' : 'text'} value={rec[f.key] ?? ''} onChange={e => setRec(s => ({ ...s, [f.key]: e.target.value }))} />
@@ -235,7 +236,8 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         <label htmlFor="a-comment">Comment (needed if you send it back)</label>
         <textarea id="a-comment" rows={2} value={comment} onChange={e => setComment(e.target.value)} />
         <div className="btns">
-          <button className="btn" disabled={busy} onClick={() => run(() => api.actOnRequest(r.id, r.act!.kind === 'approve' ? 'approve' : 'record', comment, rec), 'That did not save. Try again.')}>{r.act.kind === 'approve' ? 'Approve' : 'Mark as done'}</button>
+          <button className="btn" disabled={busy} onClick={() => run(() => api.actOnRequest(r.id, r.act!.kind === 'approve' ? 'approve' : 'record', comment, rec), 'That did not save. Try again.')}>{r.act.kind === 'approve' ? 'Approve' : r.act.posts_to_bamboohr ? 'Post to BambooHR' : 'Mark as done'}</button>
+          {r.act.posts_to_bamboohr && <button className="btn alt" disabled={busy} onClick={() => run(() => api.actOnRequest(r.id, 'record', comment, rec, true), 'That did not save. Try again.')}>I entered it by hand</button>}
           <button className="btn alt" disabled={busy} onClick={() => run(() => api.actOnRequest(r.id, 'reject', comment), 'That did not save. Try again.')}>Send back</button>
         </div>
       </div>}

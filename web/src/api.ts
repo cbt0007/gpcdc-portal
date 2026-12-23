@@ -38,7 +38,7 @@ export interface RequestDetail { id: string; label: string; process_name: string
   status: RequestRow['status']; submitted_by_name: string | null; submitted_at: string; waiting_on: string | null;
   steps: { position: number; name: string; state: 'done' | 'now' | 'later' }[];
   events: { action: string; by: string | null; comment: string | null; data: Record<string, any> | null; at: string; step: string | null }[];
-  documents: { id: string; name: string }[]; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[] } | null; can_cancel: boolean; can_reassign: boolean }
+  documents: { id: string; name: string }[]; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[]; posts_to_bamboohr?: boolean } | null; can_cancel: boolean; can_reassign: boolean }
 export interface StepDef { name: string; kind: 'approve' | 'record'; approver: 'manager' | 'role' | 'user'; approver_role: Role | null; approver_user: string | null;
   condition: { field: 'total'; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step'; record_fields: { key?: string; label: string; kind?: string; required?: boolean }[] | null; action_key: string | null }
 export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[];
@@ -168,6 +168,8 @@ export const api = {
     addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
     updateListItem: (id: string, change: { label?: string; active?: boolean; owner_id?: string | null }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('admin/activity'),
+    bamboo: () => call<{ connected: boolean; last_sync: { at: string; detail: Record<string, number> } | null; issues: { id: string; kind: string; name: string | null; detail: Record<string, string>; found_at: string }[] }>('admin/bamboohr'),
+    bambooSync: () => call<Record<string, number>>('admin/bamboohr/sync', { method: 'POST' }),
     settings: () => call<OrgSettings>('admin/settings'),
     saveSettings: (change: Partial<OrgSettings>) => call<{ ok: true }>('admin/settings', { method: 'PATCH', body: JSON.stringify(change) }),
     processes: () => call<{ processes: AdminProcess[]; lists: { key: string; name: string }[] }>('admin/processes'),
@@ -191,8 +193,8 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, body.error ?? 'The request did not send. Check your connection and try again.');
     return body as { id: string; label: string; waiting_on_nobody: boolean };
   },
-  actOnRequest: (id: string, action: 'approve' | 'reject' | 'record', comment: string, data?: Record<string, string>) =>
-    call<{ ok: true }>(`submissions/${id}/act`, { method: 'POST', body: JSON.stringify({ action, comment, data }) }),
+  actOnRequest: (id: string, action: 'approve' | 'reject' | 'record', comment: string, data?: Record<string, string>, byHand = false) =>
+    call<{ ok: true }>(`submissions/${id}/act`, { method: 'POST', body: JSON.stringify({ action, comment, data, by_hand: byHand }) }),
   cancelRequest: (id: string) => call<{ ok: true }>(`submissions/${id}/cancel`, { method: 'POST' }),
   reassignRequest: (id: string, userId: string) => call<{ ok: true }>(`submissions/${id}/reassign`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
   requestPeople: () => call<{ people: { id: string; display_name: string; role: Role }[] }>('submissions-people'),

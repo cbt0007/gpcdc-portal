@@ -4,7 +4,7 @@ import { applyBrand } from '../brand';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
 const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
-const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'Storage', 'Settings', 'Activity'] as const;
+const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'BambooHR', 'Storage', 'Settings', 'Activity'] as const;
 const msg = (e: unknown, fallback: string) => e instanceof ApiError ? e.message : fallback;
 const when = (s: string | null) => s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
 
@@ -32,6 +32,7 @@ export default function Admin({ me, onOrgChange }: { me: Me; onOrgChange?: (org:
       {section === 'Categories' && <Categories />}
       {section === 'Lists' && <Lists />}
       {section === 'Forms' && <Forms />}
+      {section === 'BambooHR' && <Bamboo />}
       {section === 'Storage' && <Storage />}
       {section === 'Settings' && <Settings onSaved={o => onOrgChange?.(o)} />}
       {section === 'Activity' && <ActivityLog />}
@@ -543,5 +544,41 @@ function Settings({ onSaved }: { onSaved: (o: Partial<OrgSettings>) => void }) {
       {note && <p className="note" role="status">{note}</p>}
       <button className="btn" disabled={busy || tooLight || textLight}>{busy ? 'Saving…' : 'Save settings'}</button>
     </form>
+  );
+}
+
+const ISSUE: Record<string, (d: Record<string, string>) => string> = {
+  not_in_bamboohr: () => 'Has a portal account but no match in BambooHR. Check that the work email is the same in both.',
+  manager_not_in_portal: d => `BambooHR says their manager is ${d.manager}, who has not signed in to the portal yet. The manager will link up on the first sync after they do.`,
+  left_bamboohr: () => 'Marked inactive in BambooHR but still switched on in the portal. Start a Staff offboarding request, or switch the account off under People.',
+};
+
+/** The link to BambooHR: bring people's job details across, and see what needs a person to look at. */
+function Bamboo() {
+  const [b, setB] = useState<Awaited<ReturnType<typeof api.admin.bamboo>> | null>(null);
+  const [result, setResult] = useState('');
+  const load = () => api.admin.bamboo().then(setB).catch(e => setError(msg(e, 'BambooHR status could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  if (!b) return error ? <p className="err" role="alert">{error}</p> : <p className="note">Loading…</p>;
+  return (
+    <>
+      <p className="note">BambooHR is the record for each person's title, department, location and manager. A sync copies those into the portal, matching people by work email. It never switches anyone off and never changes anything in BambooHR.</p>
+      <div className="card">
+        <b>{b.connected ? 'Connected to BambooHR' : 'Not connected yet'}</b>
+        {!b.connected && <p className="note">The BambooHR key has not been added to the portal's settings in Azure. Until it is, managers are set by hand under People, and approved timesheet adjustments are entered in BambooHR by hand.</p>}
+        {b.last_sync && <p className="note">Last sync {when(b.last_sync.at)}: {b.last_sync.detail.matched} matched, {b.last_sync.detail.updated} updated, {b.last_sync.detail.to_look_at} to look at.</p>}
+        {b.connected && <button className="btn" disabled={busy} onClick={async () => { setResult(''); let r: Record<string, number> = {}; if (await save(async () => { r = await api.admin.bambooSync(); }, 'The sync did not finish. Try again.'))
+          setResult(`Done. ${r.in_bamboohr} people in BambooHR, ${r.matched} matched to portal accounts, ${r.updated} updated${r.failed ? `, ${r.failed} could not be saved` : ''}.`); }}>{busy ? 'Syncing…' : 'Sync now'}</button>}
+        {result && <p className="note" role="status">{result}</p>}
+        {error && <p className="err" role="alert">{error}</p>}
+      </div>
+      {b.issues.length > 0 && <>
+        <h2>To look at</h2>
+        <div className="list">{b.issues.map(i => (
+          <div key={i.id} className="row"><div className="m"><b>{i.name ?? i.detail.email}</b><small>{(ISSUE[i.kind] ?? (() => i.kind))(i.detail)}</small></div></div>
+        ))}</div>
+      </>}
+    </>
   );
 }

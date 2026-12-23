@@ -2,6 +2,7 @@ import { app } from '@azure/functions';
 import { HttpError, PortalUser, ROLE_RANK, Role } from '../lib/auth';
 import { db } from '../lib/db';
 import { checkForm, checkRecord, Field, FormDef, Lists, nextStep, Step } from '../lib/forms';
+import * as bamboo from '../lib/bamboo';
 import { readJson, secured } from '../lib/http';
 import { notify } from '../lib/notify';
 import { cleanTags } from '../lib/uploads';
@@ -35,7 +36,7 @@ async function listsFor(form: FormDef, user: PortalUser): Promise<{ lists: Lists
 }
 
 const stepsOf = async (workflowId: string): Promise<Step[]> =>
-  got(await db().from('workflow_steps').select('position, name, kind, approver, approver_role, approver_user, condition, on_reject, record_fields').eq('workflow_id', workflowId).order('position'));
+  got(await db().from('workflow_steps').select('position, name, kind, approver, approver_role, approver_user, condition, on_reject, record_fields, action_key').eq('workflow_id', workflowId).order('position'));
 
 /** Who a step waits on by name. Null means "whoever holds the role", worked out by can_act_on. */
 async function assigneeFor(step: Step, submitterId: string): Promise<string | null> {
@@ -142,7 +143,8 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
     steps: steps.map(x => ({ position: x.position, name: x.name, state: s.status === 'complete' || (s.current_step != null && x.position < s.current_step) ? 'done' : x.position === s.current_step ? 'now' : 'later' })),
     waiting_on: got(await db().rpc('waiting_on_label', { p_sub: s.id })),
     events: events.map((e: any) => ({ action: e.action, by: e.users?.display_name ?? null, comment: e.comment, data: e.data, at: e.at, step: steps.find(x => x.position === e.position)?.name ?? null })),
-    documents: docs, can_act: canAct, act: canAct && step ? { kind: step.kind, name: step.name, fields: step.record_fields ?? [] } : null,
+    documents: docs, can_act: canAct, act: canAct && step ? { kind: step.kind, name: step.name, fields: step.record_fields ?? [],
+      posts_to_bamboohr: step.action_key === 'bamboohr_post_clock_entry' && bamboo.ready() } : null,
     can_cancel: s.status === 'in_progress' && s.submitted_by === user.id, can_reassign: s.status === 'in_progress' && user.role === 'admin',
   };
 }) });
@@ -150,7 +152,7 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
 // POST /api/submissions/{id}/act: approve, send back, or record (a check number, a date paid).
 app.http('submissions-act', { methods: ['POST'], authLevel: 'anonymous', route: 'submissions/{id}/act', handler: secured(async (req, user, ctx) => {
   const { s, p, steps, label } = await load(user, idParam(req.params.id));
-  const b = await readJson<{ action?: string; comment?: string; data?: unknown }>(req);
+  const b = await readJson<{ action?: string; comment?: string; data?: unknown; by_hand?: boolean }>(req);
   if (!got(await db().rpc('can_act_on', { p_user: user.id, p_sub: s.id }))) throw new HttpError(403, s.status === 'in_progress' ? 'This request is not waiting on you.' : 'This request is already closed.');
   const step = steps.find(x => x.position === s.current_step);
   if (!step) throw new HttpError(409, 'This request is not at a step that can be acted on. Ask an Admin to look at it.');
@@ -183,11 +185,28 @@ app.http('submissions-act', { methods: ['POST'], authLevel: 'anonymous', route: 
   const rec = step.kind === 'record' ? checkRecord(step.record_fields, b.data) : { problems: [], data: {} };
   if (rec.problems.length) throw new HttpError(400, rec.problems[0]);
 
+  // A step set to post to BambooHR does that first. If BambooHR says no, the request stays where it is and the reason is shown.
+  let posted: Record<string, unknown> | null = null;
+  if (step.action_key === 'bamboohr_post_clock_entry' && bamboo.ready() && !b.by_hand) {
+    const who = got(await db().from('users').select('bamboo_id, display_name').eq('id', s.submitted_by).single());
+    if (!who.bamboo_id) throw new HttpError(409, `${who.display_name} is not linked to BambooHR yet. Run the BambooHR sync under Admin, or enter the time in BambooHR and choose "I entered it by hand".`);
+    try {
+      const entries = bamboo.clockEntries(who.bamboo_id, s.data?.fields?.time_in, s.data?.fields?.time_out, `Portal ${label}: ${s.data?.fields?.reason?.label ?? 'adjustment'}`);
+      await bamboo.postClockEntries(entries);
+      posted = { posted_to: 'BambooHR', entries: entries.map(e => `${e.date} ${e.start} to ${e.end}`).join('; ') };
+    } catch (e) {
+      if (!(e instanceof bamboo.BambooError)) throw e;
+      const why = bamboo.reason(e);
+      await db().from('submission_events').insert({ submission_id: s.id, position: step.position, action: 'failed', actor_id: user.id, comment: why });
+      throw new HttpError(502, why);
+    }
+  } else if (step.action_key === 'bamboohr_post_clock_entry' && b.by_hand) posted = { posted_to: 'Entered in BambooHR by hand' };
+
   const next = nextStep(steps, step.position, { total: s.total });
   if (next) await move({ current_step: next.position, assigned_to: await assigneeFor(next, s.submitted_by), waiting_since: now });
   else await move({ status: 'complete', current_step: null, assigned_to: null, waiting_since: null, closed_at: now });
   got(await db().from('submission_events').insert({ submission_id: s.id, position: step.position, action: step.kind === 'approve' ? 'approved' : 'recorded', actor_id: user.id,
-    comment, data: Object.keys(rec.data).length ? rec.data : null }));
+    comment, data: posted ?? (Object.keys(rec.data).length ? rec.data : null) }));
   // An Admin approving their own request is allowed, and is written to the activity log so it can always be found.
   if (step.kind === 'approve' && s.submitted_by === user.id) await db().from('audit_log').insert({ actor_id: user.id, action: 'request.approved_own', entity: 'submission', entity_id: s.id, detail: { label, step: step.name } });
   if (next) {

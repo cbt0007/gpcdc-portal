@@ -58,6 +58,8 @@ In the Static Web App, under Environment variables, add:
 | `BAMBOOHR_SUBDOMAIN` | `gpcdc` |
 | `BAMBOOHR_API_KEY` | the Portal Integration account's API key |
 
+With both BambooHR values in place: Admin, BambooHR shows Connected and a **Sync now** button, and the last step of a Timesheet Adjustment offers **Post to BambooHR**. Without them the portal still works; managers are set by hand and timesheet adjustments are entered in BambooHR by hand.
+
 ### 5. First sign-in
 Push to `main` (or run the Deploy portal workflow). Open the site and sign in with the bootstrap
 Admin's account. That account becomes the first Admin. Everyone else who signs in starts as a

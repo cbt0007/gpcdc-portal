@@ -4,6 +4,7 @@ import { db } from '../lib/db';
 import { cleanFields, cleanSteps, lockedKeys } from '../lib/forms';
 import { readJson, secured } from '../lib/http';
 import { cleanSettings } from '../lib/branding';
+import * as bamboo from '../lib/bamboo';
 
 // Admin, Forms: who can send each form and the steps it goes through.
 
@@ -136,4 +137,33 @@ app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', 
   await db().from('audit_log').insert({ actor_id: user.id, action: 'settings.update', entity: 'org_settings', entity_id: null,
     detail: { before: Object.fromEntries(Object.keys(c.change).map(k => [k, before[k]])), after: c.change } });
   return { ok: true };
+}) });
+
+// ---------------------------------------------------------------- BambooHR
+
+// GET /api/admin/bamboohr: is it connected, when did it last sync, and what is still unresolved.
+app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/bamboohr', handler: secured(async (_req, user) => {
+  admin(user);
+  const last = got(await db().from('audit_log').select('at, detail').eq('action', 'bamboohr.sync').order('at', { ascending: false }).limit(1));
+  const issues = got(await db().from('sync_issues').select('id, kind, detail, found_at, users(display_name)').is('resolved_at', null).order('found_at', { ascending: false }).limit(100));
+  return { connected: bamboo.ready(), last_sync: last[0] ?? null, issues: issues.map((i: any) => ({ id: i.id, kind: i.kind, name: i.users?.display_name ?? i.detail?.email ?? null, detail: i.detail, found_at: i.found_at })) };
+}) });
+
+// POST /api/admin/bamboohr/sync: bring title, department, location and manager across from BambooHR. Nobody is switched off by this.
+app.http('admin-bamboo-sync', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/bamboohr/sync', handler: secured(async (_req, user, ctx) => {
+  admin(user);
+  if (!bamboo.ready()) throw new HttpError(503, 'BambooHR has not been connected yet. The BambooHR key goes in the portal\'s settings in Azure.');
+  let emps: bamboo.Employee[];
+  try { emps = await bamboo.employees(); }
+  catch (e) { ctx.error(e); throw new HttpError(502, e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR did not answer. Try again in a minute.'); }
+  const staff = got(await db().from('users').select('id, email, active, bamboo_id, title, department, location, manager_id').eq('kind', 'staff'));
+  const plan = bamboo.planSync(staff, emps);
+  let failed = 0;
+  for (const u of plan.updates) { const r = await db().from('users').update(u.change).eq('id', u.id); if (r.error) { failed++; ctx.error(r.error); } }
+  // The list of things for an Admin to look at is rebuilt each time, so fixed ones drop off by themselves.
+  await db().from('sync_issues').update({ resolved_at: new Date().toISOString() }).is('resolved_at', null).in('kind', ['not_in_bamboohr', 'manager_not_in_portal', 'left_bamboohr']);
+  if (plan.issues.length) got(await db().from('sync_issues').insert(plan.issues));
+  const summary = { in_bamboohr: emps.length, matched: plan.matched, updated: plan.updates.length - failed, failed, to_look_at: plan.issues.length };
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.sync', entity: 'bamboohr', entity_id: null, detail: summary });
+  return summary;
 }) });

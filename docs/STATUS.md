@@ -134,7 +134,7 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Send back with a reason, cancel, Admin "hand to someone else" for stuck requests | Built | End-to-end run |
 | Lists: Waiting on me, Sent by me, All open (with who each one is waiting on and for how many days) | Built | End-to-end run; clicked through |
 | Notifications at every hand-off, with no amounts in the text | Built | End-to-end run checked who was and was not notified |
-| Posting an approved timesheet adjustment to BambooHR | Not built | The step exists and an Admin marks it done by hand. Automatic posting needs BambooHR connected |
+| Posting an approved timesheet adjustment to BambooHR | Built, see BambooHR below | |
 | Writing an approved profile change to BambooHR | Not built | Same |
 | A PDF copy of each finished request filed in Documents | Not built | The request, its trail and its receipts are kept in the portal |
 | Staff offboarding: Director approval, then five close-out steps an Admin marks done in order (BambooHR, sign-in blocked, mailbox to shared, OneDrive copied, license removed last) | Built | End-to-end run: steps only open one at a time, each needs its detail, license removal cannot be recorded early. The steps are a checklist: the Admin still does each one in Microsoft 365 and BambooHR by hand |
@@ -171,6 +171,20 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Admin, Settings: organization name, short name, tagline, main color, text color, storage warning level, days before a waiting request is flagged | Built | Run through the API against a real database; clicked through on a computer: the whole portal took a new name and color on save |
 | A main color too light for white text, or a text color too light for a white page, is refused | Built | Unit tests; clicked through |
 | Logo, app icon, sign-in screen art and web address | Part of the install | These are files and settings in the build. A second install (the church) supplies its own |
+
+## BambooHR (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Admin, BambooHR: Sync now copies title, department, location and manager into the portal, matching people by work email. Nobody is switched off and nothing is changed in BambooHR | Built | Run end to end against a stand-in for BambooHR with a real database |
+| After a sync, a list of what needs a person: no match in BambooHR, manager not in the portal yet, inactive in BambooHR but still on in the portal | Built | Same run |
+| Timesheet Adjustment, last step: Post to BambooHR adds the approved time to the person's timesheet (two entries for an overnight shift). If BambooHR refuses, the request stays put and says why. "I entered it by hand" is the way round | Built | Same run: refusal, retry, overnight, by hand, person not linked |
+| Without the BambooHR key the portal behaves as before | Built | Same run |
+| Against the real BambooHR | Not checked | Needs the key in Azure. The employee list uses BambooHR's custom report call, which BambooHR says it will retire in favour of Datasets; the field names (including the manager's email) need confirming on the first live sync |
+| A sync on a schedule | Not built | Sync is a button. Azure Static Web Apps cannot run a timer on its own |
+| Writing an approved profile change back to BambooHR | Not built | Title, department and manager are dated job records in BambooHR, not simple fields |
+| Starting or ending an employee in BambooHR from the portal; checking a new hire finished their BambooHR setup | Not built | |
+| Payroll reports | Not available | BambooHR's API does not offer the six payroll reports; they are uploaded |
 
 ## Setup progress
 

@@ -143,7 +143,7 @@ export function checkForm(form: FormDef, input: unknown, lists: Lists, submitter
 
 export interface Step { position: number; name: string; kind: 'approve' | 'record'; approver: 'manager' | 'role' | 'user'; approver_role: string | null;
   approver_user: string | null; condition: { field: string; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step';
-  record_fields: Field[] | null }
+  record_fields: Field[] | null; action_key?: string | null }
 
 /** The next step after `after` whose condition holds for this request, or null when the request is finished. */
 export function nextStep(steps: Step[], after: number, facts: Record<string, unknown>): Step | null {

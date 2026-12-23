@@ -305,3 +305,38 @@ test('organization settings: names, readable colors, sensible thresholds', async
   assert.match(bad({ storage_warn_percent: 10 }), /from 50 to 99/); assert.match(bad({ pending_reminder_days: 2.5 }), /whole number/);
   assert.match(bad({ timezone: 'x' }), /Nothing to change/);
 });
+
+test('BambooHR: clock entries, the sync plan, and what is sent', async () => {
+  const b = await import('../src/lib/bamboo');
+  assert.deepEqual(b.clockEntries('17', '2026-12-03T08:00', '2026-12-03T16:30', ' Portal TSA-1007:  Failed to Clock In/Out '), [{ employeeId: 17, date: '2026-12-03', start: '08:00', end: '16:30', note: 'Portal TSA-1007: Failed to Clock In/Out' }]);
+  assert.deepEqual(b.clockEntries('17', '2026-12-31T22:00', '2027-01-01T06:00', 'n').map(e => `${e.date} ${e.start}-${e.end}`), ['2026-12-31 22:00-23:59', '2027-01-01 00:00-06:00'], 'a shift past midnight becomes two entries, across a year end too');
+  assert.equal(b.clockEntries('17', '2026-12-03T22:00', '2026-12-04T00:00', 'n').length, 1);
+  assert.throws(() => b.clockEntries('17', '2026-12-03T09:00', '2026-12-03T08:00', 'n'), /after time in/);
+  assert.throws(() => b.clockEntries('17', '2026-12-03T09:00', '2026-12-06T08:00', 'n'), /more than two days/);
+  assert.throws(() => b.clockEntries('abc', '2026-12-03T08:00', '2026-12-03T09:00', 'n'), /could not be read/);
+  assert.match(b.reason(new b.BambooError(409, 'x')), /overlaps/); assert.match(b.reason(new b.BambooError(401, 'x')), /key/); assert.match(b.reason(new b.BambooError(503, 'x')), /did not answer/);
+
+  const P = (id: string, email: string, more = {}) => ({ id, email, active: true, bamboo_id: null, title: null, department: null, location: null, manager_id: null, ...more });
+  const E = (id: string, email: string, more = {}) => ({ id, email, name: email, title: 'Teacher', department: 'Center', location: 'Opelika', supervisorEmail: null, active: true, ...more });
+  const plan = b.planSync(
+    [P('a', 'Ann@x.org'), P('s', 'sam@x.org', { manager_id: 'old', title: 'Teacher', department: 'Center', location: 'Opelika', bamboo_id: '2' }), P('n', 'new@x.org', { manager_id: 'a' }), P('g', 'gone@x.org'), P('x', 'contractor@x.org'), P('off', 'off@x.org', { active: false })],
+    [E('1', 'ann@x.org', { title: 'Director' }), E('2', 'sam@x.org', { supervisorEmail: 'ann@x.org' }), E('3', 'new@x.org', { supervisorEmail: 'boss@x.org' }), E('4', 'gone@x.org', { active: false }), E('5', 'nobody@x.org'), E('6', '')]);
+  assert.equal(plan.matched, 4);
+  assert.deepEqual(plan.updates.find(u => u.id === 'a')!.change, { bamboo_id: '1', title: 'Director', department: 'Center', location: 'Opelika' });
+  assert.deepEqual(plan.updates.find(u => u.id === 's')!.change, { manager_id: 'a' }, 'only what differs is written; the manager comes from BambooHR');
+  assert.equal('manager_id' in plan.updates.find(u => u.id === 'n')!.change, false, 'a manager who is not in the portal yet leaves the current one alone');
+  assert.equal('active' in plan.updates.find(u => u.id === 'g')!.change, false, 'a sync never switches anyone off');
+  assert.deepEqual(plan.issues.map(i => `${i.kind}:${i.user_id}`).sort(), ['left_bamboohr:g', 'manager_not_in_portal:n', 'not_in_bamboohr:x']);
+
+  Object.assign(process.env, { BAMBOOHR_SUBDOMAIN: 'gpcdc', BAMBOOHR_API_KEY: 'k3y' });
+  const seen: any[] = [];
+  globalThis.fetch = (async (url: any, init: any) => { seen.push({ url: String(url), auth: init.headers.Authorization, body: JSON.parse(init.body) });
+    return String(url).includes('/reports/custom') ? new Response(JSON.stringify({ employees: [{ id: 9, displayName: 'Ann T', workEmail: 'ANN@x.org', jobTitle: 'Director', department: null, location: '', supervisorEmail: null, status: 'Inactive' }] }))
+      : new Response(JSON.stringify({ detail: 'Conflicting entries exist', fields: { 'entries[0]': 'Conflicting entry exists' } }), { status: 409 }); }) as typeof fetch;
+  assert.deepEqual(await b.employees(), [{ id: '9', email: 'ann@x.org', name: 'Ann T', title: 'Director', department: null, location: null, supervisorEmail: null, active: false }]);
+  await assert.rejects(b.postClockEntries(b.clockEntries('9', '2026-12-03T08:00', '2026-12-03T09:00', 'n')), (e: any) => e.status === 409);
+  assert.equal(seen[0].url, 'https://gpcdc.bamboohr.com/api/v1/reports/custom?format=json&onlyCurrent=true'); assert.equal(seen[1].url, 'https://gpcdc.bamboohr.com/api/v1/time_tracking/clock_entries/store');
+  assert.equal(seen[0].auth, `Basic ${Buffer.from('k3y:x').toString('base64')}`); assert.deepEqual(seen[1].body.entries[0], { employeeId: 9, date: '2026-12-03', start: '08:00', end: '09:00', note: 'n' });
+  process.env.BAMBOOHR_SUBDOMAIN = 'evil.example/x'; await assert.rejects(b.employees(), /BAMBOOHR_SUBDOMAIN/);
+  delete process.env.BAMBOOHR_SUBDOMAIN; delete process.env.BAMBOOHR_API_KEY; assert.equal(b.ready(), false);
+});
