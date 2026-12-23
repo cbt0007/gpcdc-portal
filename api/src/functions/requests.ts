@@ -111,7 +111,7 @@ app.http('submissions-create', { methods: ['POST'], authLevel: 'anonymous', rout
 
 // GET /api/submissions?box=mine|waiting|open
 app.http('submissions-list', { methods: ['GET'], authLevel: 'anonymous', route: 'submissions', handler: secured(async (req, user) => {
-  staff(user);
+  // Not staff-only: a Board Approver is an outside account. The database decides what each person gets back.
   const box = req.query.get('box') ?? 'mine';
   if (!['mine', 'waiting', 'open'].includes(box)) throw new HttpError(400, 'Unknown list.');
   const rows = got(await db().rpc('submissions_for', { p_user: user.id, p_box: box }));
@@ -128,7 +128,6 @@ async function load(user: PortalUser, id: string) {
 
 // GET /api/submissions/{id}: the request, where it is, and everything that has happened to it.
 app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: 'submissions/{id}', handler: secured(async (req, user) => {
-  staff(user);
   const { s, p, steps, label } = await load(user, idParam(req.params.id));
   const events = got(await db().from('submission_events').select('position, action, comment, data, at, users(display_name)').eq('submission_id', s.id).order('at'));
   const people = got(await db().from('users').select('id, display_name').in('id', [s.submitted_by, s.assigned_to].filter(Boolean)));
@@ -140,7 +139,7 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
     id: s.id, label, process_name: p.name, form: p.form, data: s.data, total: s.total, status: s.status,
     submitted_by_name: name(s.submitted_by), submitted_at: s.submitted_at, waiting_since: s.waiting_since, closed_at: s.closed_at,
     steps: steps.map(x => ({ position: x.position, name: x.name, state: s.status === 'complete' || (s.current_step != null && x.position < s.current_step) ? 'done' : x.position === s.current_step ? 'now' : 'later' })),
-    waiting_on: s.status !== 'in_progress' ? null : name(s.assigned_to) ?? (step?.approver === 'role' ? `Any ${step.approver_role} or above` : 'A Director or Admin (no manager on file)'),
+    waiting_on: got(await db().rpc('waiting_on_label', { p_sub: s.id })),
     events: events.map((e: any) => ({ action: e.action, by: e.users?.display_name ?? null, comment: e.comment, data: e.data, at: e.at, step: steps.find(x => x.position === e.position)?.name ?? null })),
     documents: docs, can_act: canAct, act: canAct && step ? { kind: step.kind, name: step.name, fields: step.record_fields ?? [] } : null,
     can_cancel: s.status === 'in_progress' && s.submitted_by === user.id, can_reassign: s.status === 'in_progress' && user.role === 'admin',
@@ -149,7 +148,6 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
 
 // POST /api/submissions/{id}/act: approve, send back, or record (a check number, a date paid).
 app.http('submissions-act', { methods: ['POST'], authLevel: 'anonymous', route: 'submissions/{id}/act', handler: secured(async (req, user, ctx) => {
-  staff(user);
   const { s, p, steps, label } = await load(user, idParam(req.params.id));
   const b = await readJson<{ action?: string; comment?: string; data?: unknown }>(req);
   if (!got(await db().rpc('can_act_on', { p_user: user.id, p_sub: s.id }))) throw new HttpError(403, s.status === 'in_progress' ? 'This request is not waiting on you.' : 'This request is already closed.');
@@ -222,6 +220,9 @@ app.http('submissions-reassign', { methods: ['POST'], authLevel: 'anonymous', ro
   const to = b.user_id && UUID.test(b.user_id) ? got(await db().from('users').select('id, display_name, active, kind, role').eq('id', b.user_id).maybeSingle()) : null;
   if (!to || !to.active || to.kind !== 'staff') throw new HttpError(400, 'Choose an active staff member.');
   if (step?.kind === 'approve' && to.id === s.submitted_by && to.role !== 'admin') throw new HttpError(400, 'Only an Admin can approve their own request.');
+  // The Executive Director's own requests are approved by a Board Approver. Handing one to anyone else would not let them act.
+  if (step?.kind === 'approve' && got(await db().rpc('has_permission', { p_user: s.submitted_by, p_key: 'executive_director' })))
+    throw new HttpError(400, "The Executive Director's own requests go to the Board Approvers. Give someone the Board Approver permission under Admin, People."); 
   got(await db().from('submissions').update({ assigned_to: to.id, waiting_since: new Date().toISOString() }).eq('id', s.id).eq('status', 'in_progress'));
   got(await db().from('submission_events').insert({ submission_id: s.id, position: s.current_step, action: 'reassigned', actor_id: user.id, comment: `Handed to ${to.display_name}.` }));
   await db().from('audit_log').insert({ actor_id: user.id, action: 'request.reassigned', entity: 'submission', entity_id: s.id, detail: { label, to: to.id } });

@@ -19,7 +19,7 @@ Do these in order. Nothing here needs anyone's approval but the tenant admin's.
 
 ### 1. Database (Supabase)
 1. Open the CDC's Supabase project, then the SQL editor.
-2. Run the files in `supabase/migrations/` in number order, `0001` through `0013`.
+2. Run the files in `supabase/migrations/` in number order, `0001` through `0014`.
 3. Under Authentication, Sign In / Providers, turn off **Allow new users to sign up**. The portal creates
    outside accounts itself from Admin invites; nobody registers on their own.
 4. From the project's API settings, copy the **project URL** and the **service role key**.

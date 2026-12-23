@@ -46,7 +46,8 @@ export default function App() {
   if (state === 'signed-out') return <Splash><p>Sign in with your Greater Peace CDC work account.</p><button className="btn light" onClick={() => signIn()}>Sign in with Microsoft</button><OutsideSignIn /></Splash>;
   if (state === 'error' || !me) return <Splash><p role="alert">{error}</p><button className="btn light" onClick={() => location.reload()}>Try again</button><button className="link light" onClick={() => signOut()}>Sign out</button></Splash>;
 
-  const isAdmin = me.user.kind === 'staff' && me.user.role === 'admin';   // the API checks this again on every admin request
+  const isAdmin = me.user.kind === 'staff' && me.user.role === 'admin';
+  const canRequest = me.user.kind === 'staff' || me.user.permissions.includes('board_approver');   // a Board Approver is an outside account   // the API checks this again on every admin request
   return (
     <div className="app">
       <header className="bar">
@@ -56,12 +57,12 @@ export default function App() {
       <main>
         {tab === 'home' && <Home me={me} />}
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
-        {tab === 'requests' && me.user.kind === 'staff' && <Requests me={me} startId={startRequest} />}
+        {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} />}
         {tab === 'profile' && <Profile me={me} />}
         {tab === 'admin' && isAdmin && <Admin me={me} />}
       </main>
       <nav className="tabs" aria-label="Sections"><div>
-        {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || me.user.kind === 'staff')).map(t => (
+        {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
           <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>

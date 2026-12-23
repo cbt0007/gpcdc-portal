@@ -12,7 +12,8 @@ const DID: Record<string, string> = { submitted: 'Sent', approved: 'Approved', r
 type Box = 'waiting' | 'mine' | 'open';
 
 export default function Requests({ me, startId = '' }: { me: Me; startId?: string }) {
-  const seesAll = ['manager', 'director', 'admin'].includes(me.user.role);
+  const staff = me.user.kind === 'staff';
+  const seesAll = staff && (['manager', 'director', 'admin'].includes(me.user.role) || me.user.permissions.includes('executive_director'));
   const [box, setBox] = useState<Box>('waiting');
   const [rows, setRows] = useState<RequestRow[] | null>(null);
   const [waiting, setWaiting] = useState(0);
@@ -27,7 +28,7 @@ export default function Requests({ me, startId = '' }: { me: Me; startId?: strin
   const load = (b = box) => api.requests(b).then(r => { setRows(r.requests); setWaiting(r.waiting_on_me); setError(''); })
     .catch(e => setError(say(e, 'Requests could not be loaded. Check your connection and try again.')));
   useEffect(() => { setRows(null); load(box); }, [box]);
-  useEffect(() => { api.processes().then(r => { setProcesses(r.processes); setProfile(r.profile); }).catch(() => setProcesses([])); }, []);
+  useEffect(() => { if (!staff) { setProcesses([]); return; } api.processes().then(r => { setProcesses(r.processes); setProfile(r.profile); }).catch(() => setProcesses([])); }, []);
 
   if (openId) return <Detail id={openId} onBack={() => { setOpenId(''); load(); }} />;
   if (filling) return <Fill process={filling} profile={profile} onCancel={() => setFilling(null)}
@@ -48,7 +49,7 @@ export default function Requests({ me, startId = '' }: { me: Me; startId?: strin
       </div>}
       <div className="chips">
         <button className={`chip ${box === 'waiting' ? 'on' : ''}`} onClick={() => setBox('waiting')}>Waiting on me ({waiting})</button>
-        <button className={`chip ${box === 'mine' ? 'on' : ''}`} onClick={() => setBox('mine')}>Sent by me</button>
+        {staff && <button className={`chip ${box === 'mine' ? 'on' : ''}`} onClick={() => setBox('mine')}>Sent by me</button>}
         {seesAll && <button className={`chip ${box === 'open' ? 'on' : ''}`} onClick={() => setBox('open')}>All open</button>}
       </div>
       {error && <p className="err" role="alert">{error}</p>}
