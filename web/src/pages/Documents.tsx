@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Import from './Import';
 import { api, ApiError, cancelUpload, Category, Doc, DuplicateError, openDocument, StoppedError, uploadFile } from '../api';
 
 type Job = { key: number; file: File; state: 'ready' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string; tags: string; uploadId?: string };
@@ -6,7 +7,8 @@ const tagList = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
 
-export default function Documents({ startCategory = '' }: { startCategory?: string }) {
+export default function Documents({ startCategory = '', importResult = '' }: { startCategory?: string; importResult?: string }) {
+  const [showImport, setShowImport] = useState(!!importResult);
   const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState(startCategory);
   const [q, setQ] = useState('');
@@ -92,7 +94,11 @@ export default function Documents({ startCategory = '' }: { startCategory?: stri
     <>
       <h1>Documents</h1>
 
-      {uploadable.length > 0 && !showUpload && <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>}
+      {uploadable.length > 0 && !showUpload && !showImport && <div className="btns">
+        <button className="btn" onClick={() => { setShowUpload(true); setTarget(uploadable.some(c => c.id === cat) ? cat : ''); }}>Upload files</button>
+        <button className="btn alt" onClick={() => setShowImport(true)}>Bring from Google Drive</button>
+      </div>}
+      {showImport && cats.length > 0 && <Import categories={uploadable} result={importResult} onClose={() => setShowImport(false)} onChanged={() => { loadDocs(); loadCats(); }} />}
       {showUpload && (
         <div className="card form">
           <b>Upload files</b>

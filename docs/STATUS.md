@@ -16,12 +16,12 @@ Last updated: December 22, 2026
 
 ## Not built yet (Phase 1)
 
-- OneDrive folder sync (upload, download and bulk upload are built, see File storage below)
-- Google Drive import
-- Admin screens: people and roles, add-on permissions, categories, custom fields, lists, storage meter
-- Outside users: invite link, account creation, sign-in screen
 - Saved views
-- Push notifications
+- Organization settings screen, category reordering
+- Email as a backup for notifications; password-reset email for outside accounts
+- OneDrive folder sync
+
+Built since this list was first written: admin screens, outside accounts, notifications, Google Drive import (each has its own section below).
 
 ## Later phases
 
@@ -47,13 +47,13 @@ Last updated: December 22, 2026
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database changes `0005` to `0010` | Live in Supabase | 24 tables, all locked |
+| Database changes `0005` to `0011` | Live in Supabase | 28 tables, all locked |
 | Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
 | Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
 | Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
 | Search by tag: every word typed must appear in the name, a tag or the category, any order, any letter case | Live in Supabase (`0007`) | Run on a test database, including permission limits and odd characters |
 | Saved upload sets (`0006`) | Removed in `0007` | Went past what bulk upload needs. Tables and screens taken back out; nothing had been uploaded through them. |
-| Google Drive import | Not built. Google Cloud project created by Chris 2026-12-22 under `gpcdc2000.hr@gmail.com`: External, Testing, test users and `drive.readonly` saved. Client not created yet (needs the site address). | Same two jobs as bulk upload: carry large files, and keep a record of every file (plus which Google account and folder it came from). No sorting rules. |
+| Google Drive import | Built, see below. Google Cloud project created by Chris 2026-12-22 under `gpcdc2000.hr@gmail.com`. Client not created yet (needs the site address). | |
 | Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
 
 ## Admin screens (added 2026-12-22)
@@ -102,6 +102,24 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Email as a backup when push is off | Not built | Needs the portal mailbox connected (Azure) |
 | Approval notifications | Not built | Arrive with processes and approvals (Phase 2) |
 | Database change `0010` | Live in Supabase | |
+
+## Google Drive import (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Connect a Google account, read-only. The Google key is stored scrambled and never sent to a browser | Built | Run end to end against stand-ins for Google and OneDrive with a real database: forged, reused and late returns from Google refused |
+| Browse My Drive and Shared with me, tick files and folders, or everything | Built | Same run, plus clicked through at phone size |
+| Copy in pieces through the portal, any size up to the upload limit, carrying on after a stop or a dropped connection | Built | Same run, one unit of work per request: an 8 MB file sent in 3 pieces across separate requests, stopped halfway and resumed, matched byte for byte |
+| Google Docs, Sheets and Slides arrive as Word, Excel and PowerPoint; Drawings as PDF | Built | Same run (Docs). Sheets, Slides and Drawings use the same path and were not run separately |
+| Every file tracked: Google account, folder, original dates, owner, who brought it over, when. Tagged with the account and the person's tags | Built | Same run |
+| Search finds imported files by Google folder and account as well as name and tag | Built | Same run |
+| Nothing copied twice: same Google file, or same content already in the portal, is skipped | Built | Same run: importing all of My Drive after a partial import copied nothing new |
+| Files that cannot be copied are listed with a plain reason (forms, shortcuts, empty, download turned off, gone, too large) | Built | Same run |
+| Google busy: waits and retries, sets a file aside after five tries. Google permission ended: stops, says to reconnect, Carry on finishes | Built | Same run |
+| Filing follows the upload rule for the chosen category. One person cannot see or drive another person's account or import | Built | Same run |
+| Disconnect cancels the permission at Google and deletes the stored key | Built | Same run |
+| Against real Google and real OneDrive | Not checked | Needs the live site, the Google client and the four settings |
+| Database change `0011` | Live in Supabase | |
 
 ## Setup progress
 

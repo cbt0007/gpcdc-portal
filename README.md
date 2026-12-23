@@ -19,7 +19,7 @@ Do these in order. Nothing here needs anyone's approval but the tenant admin's.
 
 ### 1. Database (Supabase)
 1. Open the CDC's Supabase project, then the SQL editor.
-2. Run the files in `supabase/migrations/` in number order, `0001` through `0010`.
+2. Run the files in `supabase/migrations/` in number order, `0001` through `0011`.
 3. Under Authentication, Sign In / Providers, turn off **Allow new users to sign up**. The portal creates
    outside accounts itself from Admin invites; nobody registers on their own.
 4. From the project's API settings, copy the **project URL** and the **service role key**.
@@ -125,12 +125,22 @@ check, and every open is written to the audit log.
 Without the keys the portal still works: new items show under "New for you" on Home, and nothing buzzes.
 
 ### 10. Google Drive import (one-time move of old files)
-A Google Cloud project named `GPCDC Portal`, owned by a CDC-controlled Google account, with the
-Google Drive API enabled, audience External in **Testing**, the old accounts listed as test users,
-and the scope `drive.readonly`. When the site has its address, create a Web application client with
-redirect `https://portal.greaterpeacecdc.org/api/import/google/callback` and put its ID and secret in
-the settings `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Testing mode limits each connection to
-seven days and shows an "unverified app" warning; both are fine for a one-time import.
+In Google Cloud (done 2026-12-22): a project owned by a CDC-controlled Google account, Google Drive API
+enabled, audience External in **Testing**, the old accounts listed as test users, scope `drive.readonly`.
+
+Still to do once the site has its address:
+1. In the Google Cloud project, create an OAuth client of type **Web application** with the redirect
+   `https://portal.greaterpeacecdc.org/api/import/google/callback`.
+2. In the Static Web App's environment variables add:
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from that client. The secret is a secret.
+   - `GOOGLE_REDIRECT_URI` = the redirect above, exactly.
+   - `IMPORT_TOKEN_KEY` = the output of `openssl rand -base64 32`. Also a secret. It scrambles the Google
+     keys the portal stores; if it is changed, connected Google accounts have to be connected again.
+3. Check: Documents, Bring from Google Drive, Connect a Google account.
+
+Until all four settings are present, the button says the import has not been set up. Testing mode ends
+each Google connection after seven days and shows an "unverified app" warning; the portal tells the
+person to choose Continue, and an import that loses its connection stops and waits for Carry on.
 
 ## Working locally
 

@@ -22,6 +22,12 @@ export interface Activity { id: number; at: string; action: string; who: string;
 
 export interface Notice { id: string; title: string; body: string | null; link: string | null; created_at: string; read_at: string | null }
 
+export interface GoogleAccount { id: string; email: string; connected_at: string }
+export interface GoogleFile { id: string; name: string; folder: boolean; size: number | null; modified: string | null; problem: string | null }
+export interface ImportJob { id: string; source_account: string; status: 'running' | 'done' | 'stopped'; stop_reason: string | null; category_name?: string; created_at?: string;
+  waiting: number; done: number; skipped: number; failed: number; bytes_done: number; current?: string | null; wait?: boolean; busy?: boolean;
+  problems?: { name: string | null; path: string; status: 'failed' | 'skipped'; note: string | null }[] }
+
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -143,6 +149,18 @@ export const api = {
     invites: () => call<{ invites: { id: string; email: string; created_at: string }[] }>('admin/invites'),
     createInvite: (email: string) => call<{ id: string; email: string; token: string; resets_password: boolean }>('admin/invites', { method: 'POST', body: JSON.stringify({ email }) }),
     cancelInvite: (id: string) => call<{ ok: true }>(`admin/invites/${id}`, { method: 'DELETE' }),
+  },
+  imports: {
+    home: () => call<{ available: boolean; accounts: GoogleAccount[]; jobs: ImportJob[] }>('import/google'),
+    connect: () => call<{ url: string }>('import/google/connect', { method: 'POST' }),
+    disconnect: (id: string) => call<{ ok: true }>(`import/google/accounts/${id}`, { method: 'DELETE' }),
+    browse: (account: string, folder: string, page?: string | null) =>
+      call<{ files: GoogleFile[]; next: string | null }>(`import/google/accounts/${account}/files?${new URLSearchParams({ folder, ...(page ? { page } : {}) })}`),
+    start: (p: { account_id: string; category_id: string; tags: string[]; picks: string[] }) => call<{ id: string }>('import/jobs', { method: 'POST', body: JSON.stringify(p) }),
+    job: (id: string) => call<ImportJob>(`import/jobs/${id}`),
+    step: (id: string) => call<ImportJob>(`import/jobs/${id}/step`, { method: 'POST' }),
+    stop: (id: string) => call<ImportJob>(`import/jobs/${id}/stop`, { method: 'POST' }),
+    resume: (id: string) => call<ImportJob>(`import/jobs/${id}/resume`, { method: 'POST' }),
   },
   storage: () => call<{ used_bytes: number; total_bytes: number; percent_used: number; warn_at_percent: number; warning: boolean }>('storage'),
 };

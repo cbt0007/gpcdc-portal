@@ -19,7 +19,10 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState('');
   const startCategory = new URLSearchParams(location.search).get('category') ?? '';
-  const [tab, setTab] = useState<Tab>(startCategory ? 'documents' : 'home');
+  // Coming back from Google after connecting an account for the import.
+  const [importResult] = useState(() => new URLSearchParams(location.search).get('import') ?? '');
+  useEffect(() => { if (importResult) history.replaceState(null, '', '/'); }, []);
+  const [tab, setTab] = useState<Tab>(startCategory || importResult ? 'documents' : 'home');
   const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
@@ -49,7 +52,7 @@ export default function App() {
       </header>
       <main>
         {tab === 'home' && <Home me={me} />}
-        {tab === 'documents' && <Documents startCategory={startCategory} />}
+        {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
         {tab === 'profile' && <Profile me={me} />}
         {tab === 'admin' && isAdmin && <Admin me={me} />}
       </main>

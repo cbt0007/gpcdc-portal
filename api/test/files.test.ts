@@ -132,3 +132,40 @@ test('notifications: what is pushed, and what happens when a device has gone awa
   assert.deepEqual(r.gone.sort(), ['gone404', 'gone410'], 'devices that have gone away are forgotten');
   assert.deepEqual(r.failed, ['busy'], 'a busy push service is not treated as a dead device');
 });
+
+test('Google import: what gets copied, what does not, and how the Google key is kept', async () => {
+  const g = await import('../src/lib/google');
+  const f = (over: Partial<import('../src/lib/google').GFile>) => ({ id: 'x', name: 'a.pdf', mimeType: 'application/pdf', isFolder: false, size: 10, sha256: null,
+    created: null, modified: null, owner: null, trashed: false, canDownload: true, ...over });
+  const MAX = 100;
+  assert.deepEqual(g.planFor(f({}), MAX), { action: 'copy', name: 'a.pdf', mime: 'application/pdf' });
+  assert.deepEqual(g.planFor(f({ name: 'Minutes', mimeType: 'application/vnd.google-apps.document', size: null }), MAX),
+    { action: 'convert', name: 'Minutes.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  assert.equal((g.planFor(f({ name: 'Budget.XLSX', mimeType: 'application/vnd.google-apps.spreadsheet', size: null }), MAX) as any).name, 'Budget.XLSX', 'no doubled extension');
+  assert.equal(g.planFor(f({ mimeType: 'application/vnd.google-apps.form', size: null }), MAX).action, 'skip');
+  assert.equal(g.planFor(f({ mimeType: 'application/vnd.google-apps.shortcut', size: null }), MAX).action, 'skip');
+  assert.equal(g.planFor(f({ trashed: true }), MAX).action, 'skip');
+  assert.equal(g.planFor(f({ size: 0 }), MAX).action, 'skip');
+  assert.equal(g.planFor(f({ canDownload: false }), MAX).action, 'fail');
+  assert.equal(g.planFor(f({ size: 101 }), MAX).action, 'fail');
+
+  assert.equal(g.validId('1AbC_d-9'), true);
+  for (const bad of ["x' or '1'='1", '', 'a/b', 'a b', null, 5, 'x'.repeat(121)]) assert.equal(g.validId(bad), false);
+
+  process.env.IMPORT_TOKEN_KEY = Buffer.alloc(32, 9).toString('base64');
+  const sealed = g.seal('refresh-token-value');
+  assert.equal(sealed.includes('refresh-token-value'), false);
+  assert.notEqual(g.seal('refresh-token-value'), sealed, 'never scrambles to the same text twice');
+  assert.equal(g.unseal(sealed), 'refresh-token-value');
+  const parts = sealed.split('.'); parts[3] = parts[3].slice(0, -2) + (parts[3].endsWith('AA') ? 'BB' : 'AA');
+  assert.throws(() => g.unseal(parts.join('.')), 'a tampered key is refused');
+  process.env.IMPORT_TOKEN_KEY = Buffer.alloc(32, 8).toString('base64');
+  assert.throws(() => g.unseal(sealed), 'unreadable without the right setting');
+  process.env.IMPORT_TOKEN_KEY = 'short';
+  assert.throws(() => g.seal('x'), /32 random bytes/);
+
+  assert.equal(new g.GoogleError(403, 'userRateLimitExceeded', '').temporary, true);
+  assert.equal(new g.GoogleError(403, 'forbidden', '').temporary, false);
+  assert.equal(new g.GoogleError(400, 'invalid_grant', '').signedOut, true);
+  assert.match(g.refusal(new g.GoogleError(403, 'exportSizeLimitExceeded', '')), /Too large for Google to convert/);
+});
