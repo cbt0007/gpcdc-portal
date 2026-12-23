@@ -129,7 +129,7 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Form checking on the server: required fields, real dates, money to the cent, list choices, "explain if Other", time-out after time-in, 16-hour limit, hours and totals worked out by the portal | Built | Unit tests plus the end-to-end run |
 | Receipts and invoices attached from the phone, tied to the request and tagged with its number | Built | End-to-end run; clicked through at phone size |
 | "This looks the same as EXP-1001" warning before a duplicate is sent | Built | End-to-end run |
-| One approval process for every form: manager, a role, or a named person; nobody approves their own; steps can be skipped by a condition | Built | End-to-end run: every wrong person refused, two people pressing at once counted once |
+| One approval process for every form: manager, a role, or a named person; nobody approves their own except an Admin (logged as `request.approved_own`); steps can be skipped by a condition | Built | End-to-end run: every wrong person refused, two people pressing at once counted once |
 | Record steps (check number and date paid) | Built | End-to-end run |
 | Send back with a reason, cancel, Admin "hand to someone else" for stuck requests | Built | End-to-end run |
 | Lists: Waiting on me, Sent by me, All open (with who each one is waiting on and for how many days) | Built | End-to-end run; clicked through |
@@ -139,7 +139,7 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | A PDF copy of each finished request filed in Documents | Not built | The request, its trail and its receipts are kept in the portal |
 | Workflow and form builder screens, Staff offboarding form | Not built | Forms and workflows are changed in the database for now |
 | Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. Cards cannot yet be tied to a person from the screen |
-| Database change `0012` | Live in Supabase | |
+| Database changes `0012`, `0013` | Live in Supabase | |
 
 ## Setup progress
 

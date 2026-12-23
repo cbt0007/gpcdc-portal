@@ -189,6 +189,8 @@ app.http('submissions-act', { methods: ['POST'], authLevel: 'anonymous', route: 
   else await move({ status: 'complete', current_step: null, assigned_to: null, waiting_since: null, closed_at: now });
   got(await db().from('submission_events').insert({ submission_id: s.id, position: step.position, action: step.kind === 'approve' ? 'approved' : 'recorded', actor_id: user.id,
     comment, data: Object.keys(rec.data).length ? rec.data : null }));
+  // An Admin approving their own request is allowed, and is written to the activity log so it can always be found.
+  if (step.kind === 'approve' && s.submitted_by === user.id) await db().from('audit_log').insert({ actor_id: user.id, action: 'request.approved_own', entity: 'submission', entity_id: s.id, detail: { label, step: step.name } });
   if (next) {
     await tellApprovers(s.id, label, p.name, s.submitted_by === user.id ? user.display_name : (got(await db().from('users').select('display_name').eq('id', s.submitted_by).single()).display_name), e => ctx.error(e));
     if (s.submitted_by !== user.id) await tellSender(`${label}: ${step.name} done`, `Next: ${next.name}.`);
@@ -217,9 +219,9 @@ app.http('submissions-reassign', { methods: ['POST'], authLevel: 'anonymous', ro
   const b = await readJson<{ user_id?: string }>(req);
   if (s.status !== 'in_progress') throw new HttpError(409, 'This request is already closed.');
   const step = steps.find(x => x.position === s.current_step);
-  const to = b.user_id && UUID.test(b.user_id) ? got(await db().from('users').select('id, display_name, active, kind').eq('id', b.user_id).maybeSingle()) : null;
+  const to = b.user_id && UUID.test(b.user_id) ? got(await db().from('users').select('id, display_name, active, kind, role').eq('id', b.user_id).maybeSingle()) : null;
   if (!to || !to.active || to.kind !== 'staff') throw new HttpError(400, 'Choose an active staff member.');
-  if (step?.kind === 'approve' && to.id === s.submitted_by) throw new HttpError(400, 'A person cannot approve their own request.');
+  if (step?.kind === 'approve' && to.id === s.submitted_by && to.role !== 'admin') throw new HttpError(400, 'Only an Admin can approve their own request.');
   got(await db().from('submissions').update({ assigned_to: to.id, waiting_since: new Date().toISOString() }).eq('id', s.id).eq('status', 'in_progress'));
   got(await db().from('submission_events').insert({ submission_id: s.id, position: s.current_step, action: 'reassigned', actor_id: user.id, comment: `Handed to ${to.display_name}.` }));
   await db().from('audit_log').insert({ actor_id: user.id, action: 'request.reassigned', entity: 'submission', entity_id: s.id, detail: { label, to: to.id } });
