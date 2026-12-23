@@ -5,11 +5,13 @@ import Home from './pages/Home';
 import Documents from './pages/Documents';
 import Profile from './pages/Profile';
 import Admin from './pages/Admin';
+import Requests from './pages/Requests';
 
-type Tab = 'home' | 'documents' | 'profile' | 'admin';
+type Tab = 'home' | 'documents' | 'requests' | 'profile' | 'admin';
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'home', label: 'Home', icon: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
   { key: 'documents', label: 'Documents', icon: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
+  { key: 'requests', label: 'Requests', icon: 'M9 4h6a1 1 0 0 1 1 1v1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2V5a1 1 0 0 1 1-1zM9 12l2 2 4-4' },
   { key: 'profile', label: 'Profile', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0' },
   { key: 'admin', label: 'Admin', icon: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4' },
 ];
@@ -22,7 +24,8 @@ export default function App() {
   // Coming back from Google after connecting an account for the import.
   const [importResult] = useState(() => new URLSearchParams(location.search).get('import') ?? '');
   useEffect(() => { if (importResult) history.replaceState(null, '', '/'); }, []);
-  const [tab, setTab] = useState<Tab>(startCategory || importResult ? 'documents' : 'home');
+  const [startRequest] = useState(() => new URLSearchParams(location.search).get('request') ?? '');   // from a notification
+  const [tab, setTab] = useState<Tab>(startRequest ? 'requests' : startCategory || importResult ? 'documents' : 'home');
   const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
@@ -53,11 +56,12 @@ export default function App() {
       <main>
         {tab === 'home' && <Home me={me} />}
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
+        {tab === 'requests' && me.user.kind === 'staff' && <Requests me={me} startId={startRequest} />}
         {tab === 'profile' && <Profile me={me} />}
         {tab === 'admin' && isAdmin && <Admin me={me} />}
       </main>
       <nav className="tabs" aria-label="Sections"><div>
-        {TABS.filter(t => t.key !== 'admin' || isAdmin).map(t => (
+        {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || me.user.kind === 'staff')).map(t => (
           <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>

@@ -169,3 +169,53 @@ test('Google import: what gets copied, what does not, and how the Google key is 
   assert.equal(new g.GoogleError(400, 'invalid_grant', '').signedOut, true);
   assert.match(g.refusal(new g.GoogleError(403, 'exportSizeLimitExceeded', '')), /Too large for Google to convert/);
 });
+
+test('request forms: checking, totals, duplicates and routing', async () => {
+  const { checkForm, checkRecord, nextStep } = await import('../src/lib/forms');
+  const P = '11111111-1111-4111-8111-111111111111', V = '22222222-2222-4222-8222-222222222222', DOC = '33333333-3333-4333-8333-333333333333';
+  const lists = new Map([['programs', new Map([[P, 'Nutrition']])], ['vendors', new Map([[V, 'Lowes']])]]);
+  const form: any = { fields: [{ key: 'program', label: 'Program', kind: 'list', list: 'programs', required: true, copies_to_lines: true }, { key: 'basis', label: 'Basis', kind: 'choice', choices: ['A', 'Other'] },
+      { key: 'why', label: 'Explain', kind: 'text', required_when: { field: 'basis', equals: 'Other' } }],
+    lines: { label: 'Line', min: 1, fields: [{ key: 'date', label: 'Date', kind: 'date', required: true }, { key: 'vendor', label: 'Vendor', kind: 'list', list: 'vendors', required: true },
+      { key: 'program', label: 'Program', kind: 'list', list: 'programs' }, { key: 'amount', label: 'Amount', kind: 'money', required: true }, { key: 'receipt', label: 'Receipt', kind: 'file', required: true }] },
+    total: { sum: 'lines.amount' }, dedupe: ['lines.vendor', 'lines.date', 'lines.amount'] };
+  const line = (o = {}) => ({ date: '2026-12-01', vendor: V, amount: '$1,045.10', receipt: DOC, ...o });
+
+  const good = checkForm(form, { fields: { program: P, extra: 'ignored' }, lines: [line(), line({ amount: 0.1, receipt: DOC.replace('3', '4') })] }, lists, 'u1');
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.total, 1045.2, 'money adds up in cents, not floating point');
+  assert.deepEqual(good.data.lines[0].program, { id: P, label: 'Nutrition' }, 'header value copied to the line, stored with its label');
+  assert.equal('extra' in good.data.fields, false, 'fields the form does not define are dropped');
+  assert.deepEqual(good.dedupeKeys, [`${V}|2026-12-01|1045.1`, `${V}|2026-12-01|0.1`]);
+  assert.equal(good.files.length, 2);
+
+  const msgs = (d: unknown) => checkForm(form, d, lists, 'u1').problems.map(p => p.message);
+  assert.deepEqual(msgs(null), ['Program is needed.', 'Add at least one line.']);
+  assert.ok(msgs({ fields: { program: P, basis: 'Other' }, lines: [line()] }).includes('Explain is needed.'));
+  assert.ok(msgs({ fields: { program: P, basis: 'Nope' }, lines: [line()] }).includes('Pick one of the choices for Basis.'));
+  assert.ok(msgs({ fields: { program: P }, lines: [line({ date: '2026-02-30' })] }).includes('Line 1: Date is not a real date.'));
+  assert.ok(msgs({ fields: { program: P }, lines: [line({ amount: 1.005 })] }).includes('Line 1: Amount can have at most two decimal places.'));
+  assert.ok(msgs({ fields: { program: P }, lines: [line({ vendor: P })] }).includes('Line 1: Pick Vendor from the list.'), 'an id from a different list is refused');
+  assert.ok(msgs({ fields: { program: P }, lines: [line({ receipt: '../../etc' })] }).some(m => /did not attach/.test(m)));
+  assert.ok(msgs({ fields: { program: P }, lines: [line(), line()] }).includes('The same file is attached twice.'));
+  assert.ok(msgs({ fields: { program: P }, lines: Array.from({ length: 61 }, () => line()) }).some(m => /more than 60/.test(m)));
+
+  const time: any = { fields: [{ key: 'time_in', label: 'In', kind: 'datetime', required: true }, { key: 'time_out', label: 'Out', kind: 'datetime', required: true }, { key: 'hours', label: 'Hours', kind: 'calculated', formula: 'hours_between(time_in,time_out)' }],
+    rules: [{ check: 'time_out > time_in', message: 'Out after in.' }, { check: 'hours <= 16', message: 'Too long.' }], dedupe: ['submitter', 'time_in'] };
+  const t = checkForm(time, { fields: { time_in: '2026-12-03T08:00', time_out: '2026-12-03T16:30', hours: 99 } }, new Map(), 'u1');
+  assert.equal(t.data.fields.hours, 8.5, 'hours are worked out by the portal, never taken from the browser');
+  assert.deepEqual(t.dedupeKeys, ['u1|2026-12-03t08:00']);
+  assert.deepEqual(checkForm(time, { fields: { time_in: '2026-12-03T17:00', time_out: '2026-12-03T08:00' } }, new Map(), 'u1').problems.map(p => p.message), ['Out after in.']);
+  assert.deepEqual(checkForm(time, { fields: { time_in: '2026-12-03T08:00', time_out: '2026-12-04T08:00' } }, new Map(), 'u1').problems.map(p => p.message), ['Too long.']);
+
+  const step = (position: number, condition: any = null): any => ({ position, name: `S${position}`, kind: 'approve', approver: 'manager', condition, on_reject: 'to_submitter', record_fields: null });
+  const steps = [step(1), step(2, { field: 'total', op: '>', value: 500 }), step(3)];
+  assert.equal(nextStep(steps, 0, { total: 10 })!.position, 1);
+  assert.equal(nextStep(steps, 1, { total: 10 })!.position, 3, 'a step whose condition is not met is skipped');
+  assert.equal(nextStep(steps, 1, { total: 900 })!.position, 2);
+  assert.equal(nextStep(steps, 3, { total: 900 }), null);
+
+  const rf: any = [{ key: 'reference', label: 'Reference', required: true }, { key: 'paid_on', label: 'Date paid', kind: 'date', required: true }];
+  assert.deepEqual(checkRecord(rf, { reference: ' ', paid_on: 'soon' }).problems, ['Reference is needed.', 'Date paid is not a real date.']);
+  assert.deepEqual(checkRecord(rf, { reference: 'Check 2051', paid_on: '2026-12-05' }), { problems: [], data: { reference: 'Check 2051', paid_on: '2026-12-05' } });
+});

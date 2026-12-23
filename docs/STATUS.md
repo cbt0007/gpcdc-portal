@@ -47,7 +47,7 @@ Built since this list was first written: admin screens, outside accounts, notifi
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database changes `0005` to `0011` | Live in Supabase | 28 tables, all locked |
+| Database changes `0005` to `0012` | Live in Supabase | 28 tables, all locked |
 | Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
 | Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
 | Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
@@ -120,6 +120,26 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Disconnect cancels the permission at Google and deletes the stored key | Built | Same run |
 | Against real Google and real OneDrive | Not checked | Needs the live site, the Google client and the four settings |
 | Database change `0011` | Live in Supabase | |
+
+## Requests and approvals (Phase 2, added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| Five forms from their definitions: Daily Expense Report, Request for Expense Reimbursement, Request for Payment, Timesheet Adjustment Request, Profile change request | Built | Each sent end to end through the real API against a real database |
+| Form checking on the server: required fields, real dates, money to the cent, list choices, "explain if Other", time-out after time-in, 16-hour limit, hours and totals worked out by the portal | Built | Unit tests plus the end-to-end run |
+| Receipts and invoices attached from the phone, tied to the request and tagged with its number | Built | End-to-end run; clicked through at phone size |
+| "This looks the same as EXP-1001" warning before a duplicate is sent | Built | End-to-end run |
+| One approval process for every form: manager, a role, or a named person; nobody approves their own; steps can be skipped by a condition | Built | End-to-end run: every wrong person refused, two people pressing at once counted once |
+| Record steps (check number and date paid) | Built | End-to-end run |
+| Send back with a reason, cancel, Admin "hand to someone else" for stuck requests | Built | End-to-end run |
+| Lists: Waiting on me, Sent by me, All open (with who each one is waiting on and for how many days) | Built | End-to-end run; clicked through |
+| Notifications at every hand-off, with no amounts in the text | Built | End-to-end run checked who was and was not notified |
+| Posting an approved timesheet adjustment to BambooHR | Not built | The step exists and an Admin marks it done by hand. Automatic posting needs BambooHR connected |
+| Writing an approved profile change to BambooHR | Not built | Same |
+| A PDF copy of each finished request filed in Documents | Not built | The request, its trail and its receipts are kept in the portal |
+| Workflow and form builder screens, Staff offboarding form | Not built | Forms and workflows are changed in the database for now |
+| Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. Cards cannot yet be tied to a person from the screen |
+| Database change `0012` | Live in Supabase | |
 
 ## Setup progress
 

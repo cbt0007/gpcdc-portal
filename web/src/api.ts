@@ -28,6 +28,19 @@ export interface ImportJob { id: string; source_account: string; status: 'runnin
   waiting: number; done: number; skipped: number; failed: number; bytes_done: number; current?: string | null; wait?: boolean; busy?: boolean;
   problems?: { name: string | null; path: string; status: 'failed' | 'skipped'; note: string | null }[] }
 
+export interface FormField { key: string; label: string; kind?: string; required?: boolean; required_when?: { field: string; equals: string };
+  choices?: string[]; list?: string; formula?: string; copies_to_lines?: boolean; default_from_profile?: string }
+export interface FormDef { fields: FormField[]; lines?: { label: string; min?: number; fields: FormField[] }; total?: { sum?: string; sum_product?: [string, string] }; number_label?: string }
+export interface Process { key: string; name: string; description: string | null; form: FormDef; lists: Record<string, { id: string; label: string }[]>; upload_category_id: string | null }
+export interface RequestRow { id: string; label: string; process_name: string; status: 'in_progress' | 'complete' | 'rejected' | 'cancelled' | 'draft'; summary: string | null; total: number | null;
+  submitted_by_name: string; submitted_at: string; waiting_since: string | null; step_name: string | null; waiting_on: string | null; can_act: boolean }
+export interface RequestDetail { id: string; label: string; process_name: string; form: FormDef; data: { fields: Record<string, any>; lines: Record<string, any>[] }; total: number | null;
+  status: RequestRow['status']; submitted_by_name: string | null; submitted_at: string; waiting_on: string | null;
+  steps: { position: number; name: string; state: 'done' | 'now' | 'later' }[];
+  events: { action: string; by: string | null; comment: string | null; data: Record<string, any> | null; at: string; step: string | null }[];
+  documents: { id: string; name: string }[]; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[] } | null; can_cancel: boolean; can_reassign: boolean }
+export class FormProblems extends Error { constructor(message: string, public problems: { path: string; message: string }[], public duplicate: boolean) { super(message); } }
+
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -150,6 +163,23 @@ export const api = {
     createInvite: (email: string) => call<{ id: string; email: string; token: string; resets_password: boolean }>('admin/invites', { method: 'POST', body: JSON.stringify({ email }) }),
     cancelInvite: (id: string) => call<{ ok: true }>(`admin/invites/${id}`, { method: 'DELETE' }),
   },
+  processes: () => call<{ processes: Process[]; profile: { location: string | null; department: string | null } }>('processes'),
+  requests: (box: 'mine' | 'waiting' | 'open') => call<{ requests: RequestRow[]; waiting_on_me: number }>(`submissions?box=${box}`),
+  request: (id: string) => call<RequestDetail>(`submissions/${id}`),
+  /** Sends a form. Throws FormProblems when the form needs fixing or looks like a duplicate. */
+  sendRequest: async (process: string, data: unknown, sendAnyway = false) => {
+    const res = await fetch('/api/submissions', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ process, data, send_anyway: sendAnyway }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 400 && body.problems) throw new FormProblems(body.error, body.problems, false);
+    if (res.status === 409 && body.duplicate) throw new FormProblems(body.error, [], true);
+    if (!res.ok) throw new ApiError(res.status, body.error ?? 'The request did not send. Check your connection and try again.');
+    return body as { id: string; label: string; waiting_on_nobody: boolean };
+  },
+  actOnRequest: (id: string, action: 'approve' | 'reject' | 'record', comment: string, data?: Record<string, string>) =>
+    call<{ ok: true }>(`submissions/${id}/act`, { method: 'POST', body: JSON.stringify({ action, comment, data }) }),
+  cancelRequest: (id: string) => call<{ ok: true }>(`submissions/${id}/cancel`, { method: 'POST' }),
+  reassignRequest: (id: string, userId: string) => call<{ ok: true }>(`submissions/${id}/reassign`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
+  requestPeople: () => call<{ people: { id: string; display_name: string; role: Role }[] }>('submissions-people'),
   imports: {
     home: () => call<{ available: boolean; accounts: GoogleAccount[]; jobs: ImportJob[] }>('import/google'),
     connect: () => call<{ url: string }>('import/google/connect', { method: 'POST' }),
