@@ -138,9 +138,11 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Posting an approved timesheet adjustment to BambooHR | Not built | The step exists and an Admin marks it done by hand. Automatic posting needs BambooHR connected |
 | Writing an approved profile change to BambooHR | Not built | Same |
 | A PDF copy of each finished request filed in Documents | Not built | The request, its trail and its receipts are kept in the portal |
-| Workflow and form builder screens, Staff offboarding form | Not built | Forms and workflows are changed in the database for now |
-| Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. Cards cannot yet be tied to a person from the screen |
-| Database changes `0012` to `0014` | Live in Supabase | |
+| Staff offboarding: Director approval, then five close-out steps an Admin marks done in order (BambooHR, sign-in blocked, mailbox to shared, OneDrive copied, license removed last) | Built | End-to-end run: steps only open one at a time, each needs its detail, license removal cannot be recorded early. The steps are a checklist: the Admin still does each one in Microsoft 365 and BambooHR by hand |
+| Admin, People: set each person's manager. Admin, Lists: tie a card to one person | Built | End-to-end run through the API (self, loops and outside accounts refused). Screens type-checked, not clicked through |
+| Workflow and form builder screens | Not built | Forms and workflows are changed in the database for now |
+| Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. |
+| Database changes `0012` to `0015` | Live in Supabase | |
 
 ## Setup progress
 

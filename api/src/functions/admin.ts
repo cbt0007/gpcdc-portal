@@ -17,7 +17,7 @@ const taken = (e: any, message: string) => e?.code === '23505' ? new HttpError(4
 // GET /api/admin/users: everyone with a portal account, their role and their add-on permissions.
 app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/users', handler: secured(async (_req, user) => {
   admin(user);
-  const users = await db().from('users').select('id, kind, email, display_name, role, active, title, department, location, last_sign_in').order('display_name');
+  const users = await db().from('users').select('id, kind, email, display_name, role, active, title, department, location, last_sign_in, manager_id').order('display_name');
   const perms = await db().from('user_permissions').select('user_id, permission_key');
   if (users.error) throw users.error; if (perms.error) throw perms.error;
   return { users: users.data.map(u => ({ ...u, permissions: perms.data.filter(p => p.user_id === u.id).map(p => p.permission_key) })) };
@@ -27,8 +27,8 @@ app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'admi
 app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/users/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
-  const b = await readJson<{ role?: string; active?: boolean }>(req);
-  const before = await db().from('users').select('kind, role, active, display_name').eq('id', id).maybeSingle();
+  const b = await readJson<{ role?: string; active?: boolean; manager_id?: string | null }>(req);
+  const before = await db().from('users').select('kind, role, active, display_name, manager_id').eq('id', id).maybeSingle();
   if (before.error) throw before.error;
   if (!before.data) throw new HttpError(404, 'That person was not found.');
   const change: Record<string, unknown> = {};
@@ -38,13 +38,26 @@ app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', rout
     change.role = b.role;
   }
   if (b.active !== undefined) change.active = !!b.active;
+  if (b.manager_id !== undefined) {
+    // Who approves this person's requests. Set here until BambooHR is connected and fills it in.
+    if (before.data.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have a manager.');
+    if (b.manager_id !== null) {
+      const boss = await db().from('users').select('id, kind, active').eq('id', idParam(b.manager_id)).maybeSingle();
+      if (!boss.data || boss.data.kind !== 'staff' || !boss.data.active) throw new HttpError(400, 'Choose an active staff member as the manager.');
+      if (boss.data.id === id) throw new HttpError(400, 'A person cannot be their own manager.');
+      const loop = await db().rpc('manages', { p_boss: id, p_user: boss.data.id });
+      if (loop.error) throw loop.error;
+      if (loop.data) throw new HttpError(400, 'That would make a loop: this person is already above them.');
+    }
+    change.manager_id = b.manager_id;
+  }
   if (!Object.keys(change).length) throw new HttpError(400, 'Nothing to change.');
   const upd = await db().from('users').update(change).eq('id', id);
   if (upd.error) {
     if (upd.error.code === 'P0001') throw new HttpError(409, 'This is the only Admin. Make someone else an Admin first.');
     throw upd.error;
   }
-  await log(user, 'user.update', 'user', id, { before: { role: before.data.role, active: before.data.active }, after: change });
+  await log(user, 'user.update', 'user', id, { before: { role: before.data.role, active: before.data.active, manager_id: before.data.manager_id }, after: change });
   return { ok: true };
 }) });
 
@@ -172,7 +185,7 @@ app.http('admin-category-update', { methods: ['PATCH'], authLevel: 'anonymous', 
 app.http('admin-lists', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/lists', handler: secured(async (_req, user) => {
   admin(user);
   const lists = await db().from('lists').select('key, name').order('name');
-  const items = await db().from('list_items').select('id, list_key, label, active, sort').order('sort').order('label');
+  const items = await db().from('list_items').select('id, list_key, label, active, sort, owner_id').order('sort').order('label');
   if (lists.error) throw lists.error; if (items.error) throw items.error;
   return { lists: lists.data.map(l => ({ ...l, items: items.data.filter(i => i.list_key === l.key) })) };
 }) });
@@ -195,8 +208,13 @@ app.http('admin-list-item-create', { methods: ['POST'], authLevel: 'anonymous', 
 app.http('admin-list-item-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/list-items/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
-  const b = await readJson<{ label?: string; active?: boolean }>(req);
+  const b = await readJson<{ label?: string; active?: boolean; owner_id?: string | null }>(req);
   const change: Record<string, unknown> = {};
+  if (b.owner_id !== undefined) {
+    // A card that belongs to one person only shows in that person's choices. No owner means everyone can pick it.
+    if (b.owner_id !== null) { const o = await db().from('users').select('id, kind').eq('id', idParam(b.owner_id)).maybeSingle(); if (!o.data || o.data.kind !== 'staff') throw new HttpError(400, 'Choose a staff member.'); }
+    change.owner_id = b.owner_id;
+  }
   if (b.label !== undefined) { const l = text(b.label, 120); if (!l) throw new HttpError(400, 'The item needs a name.'); change.label = l; }
   if (b.active !== undefined) change.active = !!b.active;
   if (!Object.keys(change).length) throw new HttpError(400, 'Nothing to change.');

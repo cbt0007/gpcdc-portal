@@ -48,7 +48,7 @@ function People({ me }: { me: Me }) {
 
   return (
     <>
-      <p className="note">People appear here after their first sign-in. Everyone starts as a Viewer. Name, title and manager come from BambooHR and Microsoft and are not changed here.</p>
+      <p className="note">People appear here after their first sign-in. Everyone starts as a Viewer. Name and title come from BambooHR and Microsoft and are not changed here. Set each person's manager here until BambooHR is connected; the manager is who approves their requests.</p>
       <Invites onChange={load} />
       <div className="form bare"><label htmlFor="a-q">Find a person</label><input id="a-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or email" /></div>
       {error && <p className="err" role="alert">{error}</p>}
@@ -59,7 +59,7 @@ function People({ me }: { me: Me }) {
           <div key={u.id} className="row">
             <div className="m">
               <b>{u.display_name}{u.id === me.user.id ? ' (you)' : ''}</b>
-              <small>{[u.email, u.title, u.kind === 'outside' ? 'Outside account' : ROLE[u.role], u.active ? null : 'Switched off'].filter(Boolean).join(' · ')}</small>
+              <small>{[u.email, u.title, u.kind === 'outside' ? 'Outside account' : ROLE[u.role], u.manager_id ? `Reports to ${users!.find(x => x.id === u.manager_id)?.display_name ?? 'someone'}` : null, u.active ? null : 'Switched off'].filter(Boolean).join(' · ')}</small>
               {u.permissions.length > 0 && <div className="chips">{u.permissions.map(k => <span key={k} className="pill">{perms.find(p => p.key === k)?.name ?? k}</span>)}</div>}
               {open === u.id ? (
                 <div className="form">
@@ -67,6 +67,11 @@ function People({ me }: { me: Me }) {
                     <label htmlFor={`r-${u.id}`}>Role</label>
                     <select id={`r-${u.id}`} value={u.role} disabled={busy} onChange={e => save(() => api.admin.updateUser(u.id, { role: e.target.value as Role }))}>
                       {ROLES.map(r => <option key={r} value={r}>{ROLE[r]}</option>)}
+                    </select>
+                    <label htmlFor={`m-${u.id}`}>Manager (approves this person's requests)</label>
+                    <select id={`m-${u.id}`} value={u.manager_id ?? ''} disabled={busy} onChange={e => save(() => api.admin.updateUser(u.id, { manager_id: e.target.value || null }))}>
+                      <option value="">No manager on file</option>
+                      {users!.filter(x => x.kind === 'staff' && x.active && x.id !== u.id).map(x => <option key={x.id} value={x.id}>{x.display_name}</option>)}
                     </select>
                   </>}
                   <b>Add-on permissions</b>
@@ -234,6 +239,8 @@ function Lists() {
   const [lists, setLists] = useState<AdminList[] | null>(null);
   const [key, setKey] = useState('');
   const [label, setLabel] = useState('');
+  const [staff, setStaff] = useState<AdminUser[]>([]);
+  useEffect(() => { api.admin.users().then(r => setStaff(r.users.filter(u => u.kind === 'staff' && u.active))).catch(() => undefined); }, []);
   const load = () => api.admin.lists().then(r => { setLists(r.lists); setKey(k => k || r.lists[0]?.key || ''); }).catch(e => setError(msg(e, 'Lists could not be loaded.')));
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); }, []);
@@ -249,11 +256,17 @@ function Lists() {
         {list.items.length === 0 && <div className="card note">Nothing on this list yet. Add the first one below.</div>}
         <div className="list">
           {list.items.map(i => (
-            <div key={i.id} className="row"><div className="m"><b>{i.label}</b>{!i.active && <small>Switched off</small>}</div>
+            <div key={i.id} className="row"><div className="m"><b>{i.label}</b>{!i.active && <small>Switched off</small>}
+              {list.key === 'cards' && <div className="form bare"><label htmlFor={`o-${i.id}`}>Belongs to</label>
+                <select id={`o-${i.id}`} value={i.owner_id ?? ''} disabled={busy} onChange={e => save(() => api.admin.updateListItem(i.id, { owner_id: e.target.value || null }))}>
+                  <option value="">Everyone can pick it</option>{staff.map(u => <option key={u.id} value={u.id}>{u.display_name}</option>)}
+                </select></div>}
+            </div>
               <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.updateListItem(i.id, { active: !i.active }))} aria-label={`${i.active ? 'Switch off' : 'Switch on'} ${i.label}`}>{i.active ? 'Switch off' : 'Switch on'}</button>
             </div>
           ))}
         </div>
+        {list.key === 'cards' && <p className="note">Enter the card's name and last four digits only, never the full number. A card that belongs to one person only shows up on that person's forms.</p>}
         <div className="card form">
           <label htmlFor="l-add">Add to {list.name}</label>
           <input id="l-add" value={label} onChange={e => setLabel(e.target.value)} />

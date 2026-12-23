@@ -13,11 +13,11 @@ export interface Doc { id: string; name: string; category_id: string; category_n
   uploaded_by_name: string | null; created_at: string; expires_on: string | null }
 
 export interface AdminUser { id: string; kind: 'staff' | 'outside'; email: string; display_name: string; role: Role; active: boolean;
-  title: string | null; department: string | null; location: string | null; last_sign_in: string | null; permissions: string[] }
+  title: string | null; department: string | null; location: string | null; last_sign_in: string | null; manager_id: string | null; permissions: string[] }
 export interface Permission { key: string; name: string; description: string | null; built_in: boolean; roles: Role[] }
 export interface AdminCategory { id: string; name: string; min_role: Role; permission_key: string | null; team_only: boolean;
   retention_months: number | null; active: boolean; document_count: number }
-export interface AdminList { key: string; name: string; items: { id: string; label: string; active: boolean }[] }
+export interface AdminList { key: string; name: string; items: { id: string; label: string; active: boolean; owner_id: string | null }[] }
 export interface Activity { id: number; at: string; action: string; who: string; subject: string | null }
 
 export interface Notice { id: string; title: string; body: string | null; link: string | null; created_at: string; read_at: string | null }
@@ -147,7 +147,7 @@ export const api = {
   notifyCategory: (id: string, message: string) => call<{ people: number; devices: number }>(`categories/${id}/notify`, { method: 'POST', body: JSON.stringify({ message }) }),
   admin: {
     users: () => call<{ users: AdminUser[] }>('admin/users'),
-    updateUser: (id: string, change: { role?: Role; active?: boolean }) => call<{ ok: true }>(`admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    updateUser: (id: string, change: { role?: Role; active?: boolean; manager_id?: string | null }) => call<{ ok: true }>(`admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     setUserPermissions: (id: string, keys: string[]) => call<{ permissions: string[] }>(`admin/users/${id}/permissions`, { method: 'PUT', body: JSON.stringify({ keys }) }),
     permissions: () => call<{ permissions: Permission[] }>('admin/permissions'),
     createPermission: (name: string, description: string) => call<{ key: string }>('admin/permissions', { method: 'POST', body: JSON.stringify({ name, description }) }),
@@ -157,7 +157,7 @@ export const api = {
     updateCategory: (id: string, c: Partial<AdminCategory>) => call<{ ok: true }>(`admin/categories/${id}`, { method: 'PATCH', body: JSON.stringify(c) }),
     lists: () => call<{ lists: AdminList[] }>('admin/lists'),
     addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
-    updateListItem: (id: string, change: { label?: string; active?: boolean }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    updateListItem: (id: string, change: { label?: string; active?: boolean; owner_id?: string | null }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('admin/activity'),
     invites: () => call<{ invites: { id: string; email: string; created_at: string }[] }>('admin/invites'),
     createInvite: (email: string) => call<{ id: string; email: string; token: string; resets_password: boolean }>('admin/invites', { method: 'POST', body: JSON.stringify({ email }) }),
