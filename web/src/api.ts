@@ -20,6 +20,8 @@ export interface AdminCategory { id: string; name: string; min_role: Role; permi
 export interface AdminList { key: string; name: string; items: { id: string; label: string; active: boolean }[] }
 export interface Activity { id: number; at: string; action: string; who: string; subject: string | null }
 
+export interface Notice { id: string; title: string; body: string | null; link: string | null; created_at: string; read_at: string | null }
+
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -118,6 +120,12 @@ export const api = {
     const s = new URLSearchParams(); if (category) s.set('category', category); if (q) s.set('q', q);
     return call<{ documents: Doc[] }>(`documents${s.size ? `?${s}` : ''}`);
   },
+  notifications: () => call<{ notifications: Notice[]; unread: number; push_available: boolean; public_key: string | null }>('notifications'),
+  markRead: (id?: string) => call<{ ok: true }>('notifications/read', { method: 'POST', body: JSON.stringify({ id }) }),
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }) => call<{ ok: true }>('push/subscribe', { method: 'POST', body: JSON.stringify(sub) }),
+  pushUnsubscribe: (endpoint: string) => call<{ ok: true }>('push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }),
+  pushTest: () => call<{ devices: number; push_available: boolean }>('push/test', { method: 'POST' }),
+  notifyCategory: (id: string, message: string) => call<{ people: number; devices: number }>(`categories/${id}/notify`, { method: 'POST', body: JSON.stringify({ message }) }),
   admin: {
     users: () => call<{ users: AdminUser[] }>('admin/users'),
     updateUser: (id: string, change: { role?: Role; active?: boolean }) => call<{ ok: true }>(`admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),

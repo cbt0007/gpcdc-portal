@@ -18,7 +18,8 @@ export default function App() {
   const [state, setState] = useState<'loading' | 'signed-out' | 'ready' | 'error' | 'setup'>(configured ? 'loading' : 'setup');
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<Tab>('home');
+  const startCategory = new URLSearchParams(location.search).get('category') ?? '';
+  const [tab, setTab] = useState<Tab>(startCategory ? 'documents' : 'home');
   const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function App() {
       </header>
       <main>
         {tab === 'home' && <Home me={me} />}
-        {tab === 'documents' && <Documents />}
+        {tab === 'documents' && <Documents startCategory={startCategory} />}
         {tab === 'profile' && <Profile me={me} />}
         {tab === 'admin' && isAdmin && <Admin me={me} />}
       </main>

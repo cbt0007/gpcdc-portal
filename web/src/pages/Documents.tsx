@@ -6,9 +6,9 @@ const tagList = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
 
-export default function Documents() {
+export default function Documents({ startCategory = '' }: { startCategory?: string }) {
   const [cats, setCats] = useState<Category[]>([]);
-  const [cat, setCat] = useState('');
+  const [cat, setCat] = useState(startCategory);
   const [q, setQ] = useState('');
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [error, setError] = useState('');
@@ -20,6 +20,8 @@ export default function Documents() {
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
+  const [told, setTold] = useState('');
+  const [telling, setTelling] = useState(false);
 
   const uploadable = cats.filter(c => c.can_upload);
   const loadCats = () => api.categories().then(r => setCats(r.categories)).catch(e => setError(e instanceof ApiError ? e.message : 'Categories could not be loaded.'));
@@ -67,6 +69,17 @@ export default function Documents() {
   async function again(job: Job, allowDuplicate: boolean) {
     setBusy(true); await send(job, allowDuplicate); setBusy(false); loadDocs(); loadCats();
   }
+
+  async function tell() {
+    setTelling(true); setUploadError('');
+    try {
+      const n = jobs.filter(j => j.state === 'done').length;
+      const r = await api.notifyCategory(target, `${n} new ${n === 1 ? 'file' : 'files'}${tags.trim() ? `: ${tags.trim()}` : ''}`);
+      setTold(r.people ? `Sent to ${r.people} ${r.people === 1 ? 'person' : 'people'} who can see this category.` : 'Nobody else can see this category yet, so nothing was sent.');
+    } catch (e) { setUploadError(e instanceof ApiError ? e.message : 'The notice did not send. Check your connection and try again.'); }
+    setTelling(false);
+  }
+  const doneCount = jobs.filter(j => j.state === 'done').length;
 
   async function open(d: Doc) {
     setOpening(d.id); setError('');
@@ -127,8 +140,11 @@ export default function Documents() {
               </div>
             ))}
           </div>}
+          {doneCount > 0 && !busy && ready.length === 0 && (told
+            ? <p className="note" role="status">{told}</p>
+            : <button className="btn alt" disabled={telling} onClick={tell}>{telling ? 'Sending…' : `Tell people who can see ${uploadable.find(c => c.id === target)?.name ?? 'this category'}`}</button>)}
           {ready.length > 0 && <button className="btn" disabled={busy} onClick={() => run(ready)}>{busy ? 'Uploading…' : `Upload ${ready.length} ${ready.length === 1 ? 'file' : 'files'}`}</button>}
-          <button className="btn alt" disabled={busy} onClick={() => { jobs.forEach(j => j.uploadId && cancelUpload(j.uploadId)); setShowUpload(false); setJobs([]); setUploadError(''); }}>Close</button>
+          <button className="btn alt" disabled={busy} onClick={() => { jobs.forEach(j => j.uploadId && cancelUpload(j.uploadId)); setShowUpload(false); setJobs([]); setUploadError(''); setTold(''); }}>Close</button>
         </div>
       )}
 

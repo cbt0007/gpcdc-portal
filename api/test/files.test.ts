@@ -110,3 +110,25 @@ test('invites and passwords', async () => {
   assert.match(passwordProblem('boardmember-2026!', 'boardmember@example.com')!, /email address/);
   assert.match(passwordProblem('Password12345', 'x@example.com')!, /easy to guess/);
 });
+
+test('notifications: what is pushed, and what happens when a device has gone away', async () => {
+  const { deliver, payloadFor } = await import('../src/lib/notify');
+  const long = 'x'.repeat(300);
+  const p = JSON.parse(payloadFor({ title: long, body: long, link: 'https://evil.example/steal' }));
+  assert.equal(p.title.length, 80); assert.equal(p.body.length, 140);
+  assert.equal(p.link, '/', 'a push can only open a page inside the portal');
+  assert.equal(JSON.parse(payloadFor({ title: 'Hi', link: '/?category=abc' })).link, '/?category=abc');
+
+  const subs = ['ok', 'gone404', 'gone410', 'busy'].map(id => ({ id, user_id: 'u', endpoint: `https://push.example/${id}`, p256dh: 'k', auth: 'a' }));
+  const seen: string[] = [];
+  const r = await deliver(subs, { title: 'T' }, async (s, payload) => {
+    seen.push(s.id); assert.equal(JSON.parse(payload).title, 'T');
+    if (s.id === 'gone404') throw Object.assign(new Error('x'), { statusCode: 404 });
+    if (s.id === 'gone410') throw Object.assign(new Error('x'), { statusCode: 410 });
+    if (s.id === 'busy') throw Object.assign(new Error('x'), { statusCode: 503 });
+  });
+  assert.deepEqual(seen.sort(), ['busy', 'gone404', 'gone410', 'ok']);
+  assert.deepEqual(r.sent, ['ok']);
+  assert.deepEqual(r.gone.sort(), ['gone404', 'gone410'], 'devices that have gone away are forgotten');
+  assert.deepEqual(r.failed, ['busy'], 'a busy push service is not treated as a dead device');
+});

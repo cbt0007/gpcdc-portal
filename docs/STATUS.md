@@ -47,13 +47,13 @@ Last updated: December 22, 2026
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database changes `0005` to `0009` | Live in Supabase | 24 tables, all locked |
+| Database changes `0005` to `0010` | Live in Supabase | 24 tables, all locked |
 | Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
 | Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
 | Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
 | Search by tag: every word typed must appear in the name, a tag or the category, any order, any letter case | Live in Supabase (`0007`) | Run on a test database, including permission limits and odd characters |
 | Saved upload sets (`0006`) | Removed in `0007` | Went past what bulk upload needs. Tables and screens taken back out; nothing had been uploaded through them. |
-| Google Drive import | Not built | Same two jobs as bulk upload: carry large files, and keep a record of every file (plus which Google account and folder it came from). No sorting rules. |
+| Google Drive import | Not built. Google Cloud project created by Chris 2026-12-22 under `gpcdc2000.hr@gmail.com`: External, Testing, test users and `drive.readonly` saved. Client not created yet (needs the site address). | Same two jobs as bulk upload: carry large files, and keep a record of every file (plus which Google account and folder it came from). No sorting rules. |
 | Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
 
 ## Admin screens (added 2026-12-22)
@@ -88,6 +88,20 @@ For board members, the accounting firm and anyone else without a CDC work accoun
 | Against the real sign-in service (Supabase Auth) | Not checked | Needs the deployed API and its service key |
 
 One setting to change in Supabase before going live: Authentication, Sign In / Providers, turn off "Allow new users to sign up". The portal creates outside accounts itself, so nobody should be able to register on their own. A self-registered sign-in would have no portal account behind it and would be refused anyway; this closes the door properly.
+
+## Notifications (added 2026-12-22)
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| "New for you" on Home: every notification is listed in the portal, with Mark all as read | Built | Clicked through in a phone-sized browser against a stand-in for the API |
+| Push to phones and computers, switched on per device under Profile, with Send a test | Built | Sending logic tested with a stand-in push service: delivered, device gone (forgotten), service busy (kept). Service worker tested: shows the notice, opens the right page on tap. Not yet sent to a real phone. |
+| iPhone and iPad: Profile explains Add to Home Screen first | Built | Wording only; needs a real iPhone |
+| New announcement notifies the people it is for, and only them | Built | Audience run on a test database |
+| After an upload: "Tell people who can see <category>" | Built | Audience run on a test database: a Board notice reaches only people with the Board add-on |
+| A notification can only open a page inside the portal | Built | Tested: an outside link is replaced with the Home page |
+| Email as a backup when push is off | Not built | Needs the portal mailbox connected (Azure) |
+| Approval notifications | Not built | Arrive with processes and approvals (Phase 2) |
+| Database change `0010` | Live in Supabase | |
 
 ## Setup progress
 

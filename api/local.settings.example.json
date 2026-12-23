@@ -11,6 +11,9 @@
     "GRAPH_CLIENT_SECRET": "client secret from the app registration (API only, never in the web app)",
     "GRAPH_DRIVE_ID": "drive id of the portal account's OneDrive",
     "GRAPH_ROOT_FOLDER": "Portal",
-    "MAX_UPLOAD_MB": "2048"
+    "MAX_UPLOAD_MB": "2048",
+    "VAPID_PUBLIC_KEY": "public key from: npx web-push generate-vapid-keys",
+    "VAPID_PRIVATE_KEY": "private key from the same command (API only)",
+    "VAPID_SUBJECT": "mailto:portal@greaterpeacecdc.org"
   }
 }

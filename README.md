@@ -19,7 +19,7 @@ Do these in order. Nothing here needs anyone's approval but the tenant admin's.
 
 ### 1. Database (Supabase)
 1. Open the CDC's Supabase project, then the SQL editor.
-2. Run the files in `supabase/migrations/` in number order, `0001` through `0009`.
+2. Run the files in `supabase/migrations/` in number order, `0001` through `0010`.
 3. Under Authentication, Sign In / Providers, turn off **Allow new users to sign up**. The portal creates
    outside accounts itself from Admin invites; nobody registers on their own.
 4. From the project's API settings, copy the **project URL** and the **service role key**.
@@ -112,6 +112,25 @@ empty until a specific site is granted to it.
 Files only move through the API. The browser sends each file in pieces of about 3 MB to the API,
 which passes them to OneDrive; opening a file works the same way in reverse, after a permission
 check, and every open is written to the audit log.
+
+### 9. Notifications to phones
+1. On any computer with Node installed, run `npx web-push generate-vapid-keys`. It prints a public
+   key and a private key. This is done once; changing the keys later signs every device out of notifications.
+2. In the Static Web App's environment variables add `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+   and `VAPID_SUBJECT` = `mailto:portal@greaterpeacecdc.org`. The private key is a secret.
+3. Each person turns notifications on for their own device under Profile. On an iPhone or iPad the
+   portal has to be added to the Home Screen first (Share, Add to Home Screen); the Profile page says so.
+4. Check: Profile, Turn on notifications, Send a test.
+
+Without the keys the portal still works: new items show under "New for you" on Home, and nothing buzzes.
+
+### 10. Google Drive import (one-time move of old files)
+A Google Cloud project named `GPCDC Portal`, owned by a CDC-controlled Google account, with the
+Google Drive API enabled, audience External in **Testing**, the old accounts listed as test users,
+and the scope `drive.readonly`. When the site has its address, create a Web application client with
+redirect `https://portal.greaterpeacecdc.org/api/import/google/callback` and put its ID and secret in
+the settings `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Testing mode limits each connection to
+seven days and shows an "unverified app" warning; both are fine for a one-time import.
 
 ## Working locally
 

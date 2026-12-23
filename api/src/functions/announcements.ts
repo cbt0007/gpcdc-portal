@@ -2,6 +2,7 @@ import { app } from '@azure/functions';
 import { atLeast, can, HttpError } from '../lib/auth';
 import { db } from '../lib/db';
 import { readJson, secured } from '../lib/http';
+import { notify } from '../lib/notify';
 
 const AUDIENCES = ['everyone', 'staff', 'role_and_above', 'permission', 'program'] as const;
 const ROLES = ['viewer', 'submitter', 'manager', 'director', 'admin'];
@@ -16,7 +17,7 @@ app.http('announcements-list', { methods: ['GET'], authLevel: 'anonymous', route
 interface NewPost { title?: string; body?: string; audience?: string; audience_role?: string; audience_permission?: string; audience_program?: string; pinned?: boolean; requires_ack?: boolean; ends_on?: string }
 
 // POST /api/announcements: Directors, Admins and anyone with the Post announcements add-on.
-app.http('announcements-create', { methods: ['POST'], authLevel: 'anonymous', route: 'announcements', handler: secured(async (req, user) => {
+app.http('announcements-create', { methods: ['POST'], authLevel: 'anonymous', route: 'announcements', handler: secured(async (req, user, ctx) => {
   if (!can(user, 'post_announcements')) throw new HttpError(403, 'You do not have permission to post announcements.');
   const p = await readJson<NewPost>(req);
   const title = p.title?.trim(), body = p.body?.trim(), audience = p.audience ?? 'staff';   // default: Staff only
@@ -34,6 +35,12 @@ app.http('announcements-create', { methods: ['POST'], authLevel: 'anonymous', ro
   const made = await db().from('announcements').insert(row).select('id').single();
   if (made.error) throw made.error;
   await db().from('audit_log').insert({ actor_id: user.id, action: 'announcement.post', entity: 'announcement', entity_id: made.data.id, detail: { audience } });
+  // Tell the people it is for, and only them: the same rule that decides who can read it decides who hears about it.
+  const who = await db().rpc('announcement_audience', { p_ann: made.data.id });
+  if (!who.error) {
+    const ids = ((who.data ?? []) as any[]).map(r => typeof r === 'string' ? r : r.announcement_audience).filter((x: string) => x && x !== user.id);
+    await notify(ids, { title, body, link: '/' }, e => ctx.error(e));
+  }
   return { status: 201, jsonBody: { id: made.data.id } };
 }) });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Announcement, api, ApiError, Me } from '../api';
+import { Announcement, api, ApiError, Me, Notice } from '../api';
 
 const AUDIENCE: Record<string, string> = { everyone: 'Everyone', staff: 'Staff only', role_and_above: 'By role', permission: 'Group', program: 'Program' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -9,10 +9,12 @@ export default function Home({ me }: { me: Me }) {
   const [canPost, setCanPost] = useState(false);
   const [error, setError] = useState('');
   const [posting, setPosting] = useState(false);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const loadNotices = () => api.notifications().then(r => setNotices(r.notifications.filter(n => !n.read_at))).catch(() => undefined);
 
   const load = () => api.announcements().then(r => { setItems(r.announcements); setCanPost(r.can_post); setError(''); })
     .catch(e => setError(e instanceof ApiError ? e.message : 'Announcements could not be loaded.'));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); loadNotices(); }, []);
 
   const ack = async (id: string) => {
     try { await api.acknowledge(id); setItems(list => list!.map(a => a.id === id ? { ...a, acknowledged: true } : a)); }
@@ -23,6 +25,18 @@ export default function Home({ me }: { me: Me }) {
     <>
       <h1>Hello, {me.user.display_name.split(' ')[0]}</h1>
       <p className="note">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
+      {notices.length > 0 && <>
+        <h2>New for you</h2>
+        <div className="list">
+          {notices.map(n => (
+            <div key={n.id} className="row">
+              <div className="m"><b>{n.title}</b>{n.body && <small>{n.body}</small>}<small>{day(n.created_at)}</small></div>
+              {n.link && n.link !== '/' && <a className="btn sm alt" href={n.link} onClick={() => { api.markRead(n.id).catch(() => undefined); }}>Open</a>}
+            </div>
+          ))}
+        </div>
+        <div className="chips"><button className="btn sm alt" onClick={() => api.markRead().then(() => setNotices([])).catch(() => undefined)}>Mark all as read</button></div>
+      </>}
       <h2>Announcements</h2>
       {error && <p className="err" role="alert">{error}</p>}
       {items === null && !error && <p className="note">Loading…</p>}
