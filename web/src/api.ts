@@ -38,7 +38,7 @@ export interface RequestDetail { id: string; label: string; process_name: string
   status: RequestRow['status']; submitted_by_name: string | null; submitted_at: string; waiting_on: string | null;
   steps: { position: number; name: string; state: 'done' | 'now' | 'later' }[];
   events: { action: string; by: string | null; comment: string | null; data: Record<string, any> | null; at: string; step: string | null }[];
-  documents: { id: string; name: string }[]; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[]; posts_to_bamboohr?: boolean } | null; can_cancel: boolean; can_reassign: boolean }
+  documents: { id: string; name: string; record?: boolean }[]; can_file_record?: boolean; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[]; posts_to_bamboohr?: boolean } | null; can_cancel: boolean; can_reassign: boolean }
 export interface StepDef { name: string; kind: 'approve' | 'record'; approver: 'manager' | 'role' | 'user'; approver_role: Role | null; approver_user: string | null;
   condition: { field: 'total'; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step'; record_fields: { key?: string; label: string; kind?: string; required?: boolean }[] | null; action_key: string | null }
 export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[];
@@ -195,6 +195,7 @@ export const api = {
   },
   actOnRequest: (id: string, action: 'approve' | 'reject' | 'record', comment: string, data?: Record<string, string>, byHand = false) =>
     call<{ ok: true }>(`submissions/${id}/act`, { method: 'POST', body: JSON.stringify({ action, comment, data, by_hand: byHand }) }),
+  fileRecord: (id: string) => call<{ document_id: string }>(`submissions/${id}/record`, { method: 'POST' }),
   cancelRequest: (id: string) => call<{ ok: true }>(`submissions/${id}/cancel`, { method: 'POST' }),
   reassignRequest: (id: string, userId: string) => call<{ ok: true }>(`submissions/${id}/reassign`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
   requestPeople: () => call<{ people: { id: string; display_name: string; role: Role }[] }>('submissions-people'),

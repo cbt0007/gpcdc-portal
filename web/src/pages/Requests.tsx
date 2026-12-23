@@ -256,13 +256,14 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
 
       {r.documents.length > 0 && <><h2>Attachments</h2><div className="list">{r.documents.map(d => (
-        <div key={d.id} className="row"><div className="m"><b>{d.name}</b></div>
+        <div key={d.id} className="row"><div className="m"><b>{d.name}</b>{d.record && <small>The PDF copy of this request</small>}</div>
           <button className="btn sm alt" disabled={opening === d.id} onClick={async () => { setOpening(d.id); try { await openDocument(d); } catch (e) { setError(say(e, 'The file could not be opened.')); } setOpening(''); }}
             aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button></div>
       ))}</div></>}
 
       </div>
       <div className="d-hist">
+      {r.can_file_record && <button className="btn alt" disabled={busy} onClick={() => run(() => api.fileRecord(r.id), 'The PDF copy could not be filed. Try again in a minute.')}>File the PDF copy</button>}
       <h2>What has happened</h2>
       <div className="list">{r.events.map((e, i) => (
         <div key={i} className="row"><div className="m">

@@ -340,3 +340,24 @@ test('BambooHR: clock entries, the sync plan, and what is sent', async () => {
   process.env.BAMBOOHR_SUBDOMAIN = 'evil.example/x'; await assert.rejects(b.employees(), /BAMBOOHR_SUBDOMAIN/);
   delete process.env.BAMBOOHR_SUBDOMAIN; delete process.env.BAMBOOHR_API_KEY; assert.equal(b.ready(), false);
 });
+
+test('PDF copy of a request: always makes a valid file, whatever was typed', async () => {
+  const { answer, printable, recordName, requestPdf } = await import('../src/lib/record');
+  const { PDFDocument } = await import('pdf-lib');
+  assert.equal(printable('“Quote” – café… 日本\ttab'), '"Quote" - café... ?? tab');
+  assert.equal(answer({ key: 'a', label: 'A', kind: 'money' }, 1045.1, 'UTC'), '$1,045.10');
+  assert.equal(answer({ key: 'a', label: 'A', kind: 'date' }, '2026-12-01', 'America/Chicago'), 'Dec 1, 2026', 'a date never slips a day with the time zone');
+  assert.equal(answer({ key: 'a', label: 'A', kind: 'datetime' }, '2026-12-03T08:00', 'America/Chicago'), 'Dec 3, 2026, 8:00 AM', 'a clock time prints as it was typed');
+  assert.equal(answer({ key: 'a', label: 'A', kind: 'list' }, { id: 'x', label: 'Lowes' }, 'UTC'), 'Lowes');
+  assert.equal(recordName('{number} Payment {vendor} {date}', { label: 'PAY-7', processName: 'x', submitter: 's', date: '2026-12-18', fields: { vendor: { label: 'Sams Club' } } }), 'PAY-7 Payment Sams Club 2026-12-18.pdf');
+  assert.equal(recordName('{submitter} report', { label: 'EXP-1', processName: 'x', submitter: 'Sam', date: 'd', fields: {} }), 'EXP-1 Sam report.pdf', 'the request number is always in the name');
+  const info: any = { org: 'Org', label: 'EXP-1', processName: 'Daily Expense Report', status: 'Complete', submittedBy: 'Sam', submittedAt: '2026-12-18T15:00:00Z', closedAt: '2026-12-22T19:41:00Z', total: 5, timeZone: 'America/Chicago', attachments: ['r.jpg'],
+    form: { fields: [{ key: 'n', label: 'Notes', kind: 'long_text' }], lines: { label: 'Line', fields: [{ key: 'd', label: 'Description', kind: 'text' }, { key: 'a', label: 'Amount', kind: 'money' }] } },
+    data: { fields: { n: '日本語 ✓ ' + 'W'.repeat(900) + '\n\nline two' }, lines: Array.from({ length: 60 }, (_, i) => ({ d: `Item ${i}`, a: i + 1 })) },
+    events: [{ action: 'submitted', by: 'Sam', step: null, comment: null, data: null, at: '2026-12-18T15:00:00Z' }, { action: 'recorded', by: null, step: 'Paid', comment: 'ok “done”', data: { reference: 'Check 1', paid_on: '2026-12-22' }, at: '2026-12-22T19:41:00Z' }] };
+  const bytes = await requestPdf(info);
+  assert.equal(Buffer.from(bytes.subarray(0, 5)).toString(), '%PDF-');
+  const back = await PDFDocument.load(bytes);
+  assert.ok(back.getPageCount() >= 3, 'long requests run onto more pages instead of off the bottom'); assert.equal(back.getTitle(), 'EXP-1 Daily Expense Report');
+  assert.deepEqual(back.getPage(0).getSize(), { width: 612, height: 792 });   // 8.5 x 11 in
+});

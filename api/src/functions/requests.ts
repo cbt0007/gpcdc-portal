@@ -3,6 +3,8 @@ import { HttpError, PortalUser, ROLE_RANK, Role } from '../lib/auth';
 import { db } from '../lib/db';
 import { checkForm, checkRecord, Field, FormDef, Lists, nextStep, Step } from '../lib/forms';
 import * as bamboo from '../lib/bamboo';
+import * as graph from '../lib/graph';
+import { recordName, requestPdf } from '../lib/record';
 import { readJson, secured } from '../lib/http';
 import { notify } from '../lib/notify';
 import { cleanTags } from '../lib/uploads';
@@ -53,6 +55,49 @@ async function tellApprovers(subId: string, label: string, processName: string, 
   // No amounts here: this text can show on a lock screen.
   await notify(ids, { title: `${label} is waiting on you`, body: `${processName} from ${fromName}`, link: `/?request=${subId}` }, log);
   return ids.length;
+}
+
+const storageReady = () => !!process.env.GRAPH_DRIVE_ID && !!process.env.GRAPH_CLIENT_SECRET;
+
+/**
+ * Files a PDF copy of a finished request in Documents, next to its receipts. Returns the document id, or null if there
+ * was nothing to do. A request is finished whether or not this works: a failure is logged and can be retried from the request.
+ */
+async function fileRecord(subId: string, actorId: string, log: (e: unknown) => void): Promise<string | null> {
+  try {
+    if (!storageReady()) return null;
+    const s = got(await db().from('submissions').select('*').eq('id', subId).single());
+    if (s.status !== 'complete') return null;
+    const p = got(await db().from('processes').select('name, form, filing, workflow_id, number_prefix').eq('id', s.process_id).single());
+    const docs = got(await db().from('documents').select('id, name, source').eq('submission_id', s.id).neq('status', 'retired'));
+    const have = docs.find((d: any) => d.source === 'process'); if (have) return have.id;
+    const steps = await stepsOf(s.workflow_id ?? p.workflow_id), label = labelOf(p.number_prefix, s.number);
+    const events = got(await db().from('submission_events').select('position, action, comment, data, at, users(display_name)').eq('submission_id', s.id).order('at'));
+    const sender = got(await db().from('users').select('display_name').eq('id', s.submitted_by).single()).display_name;
+    const org = got(await db().from('org_settings').select('org_name, timezone').single());
+    const form = s.form ?? p.form;
+    const bytes = await requestPdf({ org: org.org_name, label, processName: p.name, status: 'Complete', submittedBy: sender, submittedAt: s.submitted_at, closedAt: s.closed_at, form, data: s.data, total: s.total,
+      events: events.map((e: any) => ({ action: e.action, by: e.users?.display_name ?? null, step: steps.find(x => x.position === e.position)?.name ?? null, comment: e.comment, data: e.data, at: e.at })),
+      attachments: docs.map((d: any) => d.name), timeZone: org.timezone || 'America/Chicago' });
+    const name = recordName(p.filing?.name, { label, processName: p.name, submitter: sender, 
+      // The date in the file name is the day it was sent where the organization is, not the day it was in UTC.
+      date: new Date(s.submitted_at).toLocaleDateString('en-CA', { timeZone: org.timezone || 'America/Chicago' }), fields: s.data?.fields ?? {} });
+    const cats = got(await db().from('categories').select('id, name, drive_folder_id, retention_months').in('name', [p.filing?.category, 'Receipts and request records'].filter(Boolean)));
+    const cat = cats.find((c: any) => c.name === p.filing?.category) ?? cats[0];
+    if (!cat) throw new Error('No category to file request records in.');
+    let folderId = cat.drive_folder_id as string | null;
+    if (!folderId) { folderId = await graph.ensureCategoryFolder(cat.name); await db().from('categories').update({ drive_folder_id: folderId }).eq('id', cat.id); }
+    const session = await graph.createUploadSession(folderId, name);
+    let stored: graph.StoredFile | undefined;
+    try { for (let at = 0; !stored;) { const r = await graph.putChunk(session.uploadUrl, bytes.subarray(at, Math.min(at + graph.CHUNK_SIZE, bytes.byteLength)), at, bytes.byteLength); stored = r.file; at = r.nextByte; } }
+    catch (e) { await graph.cancelUpload(session.uploadUrl); throw e; }
+    const months = cat.retention_months as number | null;
+    const doc = await db().from('documents').insert({ category_id: cat.id, name, status: 'filed', drive_item_id: stored.id, size_bytes: stored.size, mime_type: 'application/pdf', tags: cleanTags([...(p.filing?.tags ?? []), label, 'Record']),
+      source: 'process', submission_id: s.id, uploaded_by: actorId, owner_id: s.submitted_by, retain_until: months ? new Date(new Date().setMonth(new Date().getMonth() + months)).toISOString().slice(0, 10) : null }).select('id').single();
+    if (doc.error) { await graph.deleteItem(stored.id).catch(log); throw doc.error; }     // never leave a file the portal has no record of
+    await db().from('audit_log').insert({ actor_id: actorId, action: 'request.record_filed', entity: 'document', entity_id: doc.data.id, detail: { label, name } });
+    return doc.data.id;
+  } catch (e) { log(e); return null; }
 }
 
 // GET /api/processes: the forms this person can fill in.
@@ -107,6 +152,7 @@ app.http('submissions-create', { methods: ['POST'], authLevel: 'anonymous', rout
   await db().from('audit_log').insert({ actor_id: user.id, action: 'request.sent', entity: 'submission', entity_id: sub.id, detail: { label, process: p.key } });
 
   const people = first ? await tellApprovers(sub.id, label, p.name, user.display_name, e => ctx.error(e)) : 0;
+  if (!first) await fileRecord(sub.id, user.id, e => ctx.error(e));
   return { id: sub.id, label, waiting_on_nobody: !!first && people === 0 };
 }) });
 
@@ -134,7 +180,7 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
   const events = got(await db().from('submission_events').select('position, action, comment, data, at, users(display_name)').eq('submission_id', s.id).order('at'));
   const people = got(await db().from('users').select('id, display_name').in('id', [s.submitted_by, s.assigned_to].filter(Boolean)));
   const name = (id: string | null) => people.find((u: any) => u.id === id)?.display_name ?? null;
-  const docs = got(await db().from('documents').select('id, name').eq('submission_id', s.id).neq('status', 'retired'));
+  const docs = got(await db().from('documents').select('id, name, source').eq('submission_id', s.id).neq('status', 'retired')).map((d: any) => ({ id: d.id, name: d.name, record: d.source === 'process' }));
   const step = steps.find(x => x.position === s.current_step) ?? null;
   const canAct = !!got(await db().rpc('can_act_on', { p_user: user.id, p_sub: s.id }));
   return {
@@ -145,6 +191,7 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
     events: events.map((e: any) => ({ action: e.action, by: e.users?.display_name ?? null, comment: e.comment, data: e.data, at: e.at, step: steps.find(x => x.position === e.position)?.name ?? null })),
     documents: docs, can_act: canAct, act: canAct && step ? { kind: step.kind, name: step.name, fields: step.record_fields ?? [],
       posts_to_bamboohr: step.action_key === 'bamboohr_post_clock_entry' && bamboo.ready() } : null,
+    can_file_record: s.status === 'complete' && !docs.some((d: any) => d.record) && (user.role === 'admin' || s.submitted_by === user.id) && storageReady(),
     can_cancel: s.status === 'in_progress' && s.submitted_by === user.id, can_reassign: s.status === 'in_progress' && user.role === 'admin',
   };
 }) });
@@ -212,7 +259,10 @@ app.http('submissions-act', { methods: ['POST'], authLevel: 'anonymous', route: 
   if (next) {
     await tellApprovers(s.id, label, p.name, s.submitted_by === user.id ? user.display_name : (got(await db().from('users').select('display_name').eq('id', s.submitted_by).single()).display_name), e => ctx.error(e));
     if (s.submitted_by !== user.id) await tellSender(`${label}: ${step.name} done`, `Next: ${next.name}.`);
-  } else await tellSender(`${label} is complete`, p.name);
+  } else {
+    await fileRecord(s.id, user.id, e => ctx.error(e));
+    await tellSender(`${label} is complete`, p.name);
+  }
   return { ok: true };
 }) });
 
@@ -254,4 +304,14 @@ app.http('submissions-reassign', { methods: ['POST'], authLevel: 'anonymous', ro
 app.http('submissions-people', { methods: ['GET'], authLevel: 'anonymous', route: 'submissions-people', handler: secured(async (_req, user) => {
   if (user.kind !== 'staff' || user.role !== 'admin') throw new HttpError(403, 'Only an Admin can reassign a request.');
   return { people: got(await db().from('users').select('id, display_name, role').eq('kind', 'staff').eq('active', true).order('display_name')) };
+}) });
+
+// POST /api/submissions/{id}/record: file the PDF copy of a finished request if it is not there yet (storage was down at the time, say).
+app.http('submissions-record', { methods: ['POST'], authLevel: 'anonymous', route: 'submissions/{id}/record', handler: secured(async (req, user, ctx) => {
+  const { s } = await load(user, idParam(req.params.id));
+  if (s.status !== 'complete') throw new HttpError(409, 'A PDF copy is filed once a request is complete.');
+  if (user.role !== 'admin' && s.submitted_by !== user.id) throw new HttpError(403, 'Only the sender or an Admin can file the PDF copy.');
+  const id = await fileRecord(s.id, user.id, e => ctx.error(e));
+  if (!id) throw new HttpError(502, 'The PDF copy could not be filed. Try again in a minute, and tell an Admin if it keeps happening.');
+  return { document_id: id };
 }) });
