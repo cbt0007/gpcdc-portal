@@ -1,7 +1,7 @@
 import { app } from '@azure/functions';
 import { HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
-import { cleanSteps } from '../lib/forms';
+import { cleanFields, cleanSteps, lockedKeys } from '../lib/forms';
 import { readJson, secured } from '../lib/http';
 
 // Admin, Forms: who can send each form and the steps it goes through.
@@ -19,7 +19,10 @@ app.http('admin-processes', { methods: ['GET'], authLevel: 'anonymous', route: '
   const steps = got(await db().from('workflow_steps').select('workflow_id, position, name, kind, approver, approver_role, approver_user, condition, on_reject, record_fields, action_key')
     .in('workflow_id', procs.map((p: any) => p.workflow_id)).order('position'));
   const open = got(await db().from('submissions').select('process_id').eq('status', 'in_progress'));
-  return { processes: procs.map((p: any) => ({ key: p.key, name: p.name, description: p.description, submit_min_role: p.submit_min_role, active: p.active, has_total: !!p.form?.total,
+  const lists = got(await db().from('lists').select('key, name').order('name'));
+  return { lists, processes: procs.map((p: any) => ({ key: p.key, name: p.name, description: p.description, submit_min_role: p.submit_min_role, active: p.active, has_total: !!p.form?.total,
+    fields: p.form.fields, line_label: p.form.lines?.label ?? null, line_fields: p.form.lines?.fields ?? null,
+    locked: { fields: [...lockedKeys(p.form).fields], lines: [...lockedKeys(p.form).lines] },
     open_requests: open.filter((o: any) => o.process_id === p.id).length,
     steps: steps.filter((s: any) => s.workflow_id === p.workflow_id).map(({ workflow_id, position, ...s }: any) => s) })) };
 }) });
@@ -63,4 +66,51 @@ app.http('admin-process-steps', { methods: ['PUT'], authLevel: 'anonymous', rout
   await db().from('audit_log').insert({ actor_id: user.id, action: 'process.steps_changed', entity: 'process', entity_id: p.id,
     detail: { from_workflow: p.workflow_id, to_workflow: wf.id, steps: c.steps.map(s => s.name) } });
   return { ok: true };
+}) });
+
+// PUT /api/admin/processes/{key}/questions: replace the questions on a form. Requests already sent keep the questions they were sent with.
+app.http('admin-process-questions', { methods: ['PUT'], authLevel: 'anonymous', route: 'admin/processes/{key}/questions', handler: secured(async (req, user) => {
+  admin(user);
+  const key = keyParam(req.params.key);
+  const p = got(await db().from('processes').select('id, form').eq('key', key).maybeSingle());
+  if (!p) throw new HttpError(404, 'That form was not found.');
+  const b = await readJson<{ fields?: unknown; line_fields?: unknown }>(req);
+  const listKeys = got(await db().from('lists').select('key')).map((l: any) => l.key);
+  const locked = lockedKeys(p.form);
+  const head = cleanFields(b.fields, p.form.fields, locked.fields, listKeys, 'The form');
+  if (!head.fields) throw new HttpError(400, head.problem!);
+  const form = { ...p.form, fields: head.fields };
+  if (p.form.lines) {
+    const lines = cleanFields(b.line_fields, p.form.lines.fields, locked.lines, listKeys, `Each ${String(p.form.lines.label).toLowerCase()}`);
+    if (!lines.fields) throw new HttpError(400, `${p.form.lines.label}s: ${lines.problem}`);
+    form.lines = { ...p.form.lines, fields: lines.fields };
+  }
+  got(await db().from('processes').update({ form }).eq('id', p.id));
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'process.questions_changed', entity: 'process', entity_id: p.id,
+    detail: { before: p.form.fields.map((f: any) => f.key), after: form.fields.map((f: any) => f.key) } });
+  return { ok: true };
+}) });
+
+// POST /api/admin/processes: a new form. It starts with one question and one approval step, ready to be built out.
+app.http('admin-process-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/processes', handler: secured(async (req, user) => {
+  admin(user);
+  const b = await readJson<{ name?: string; description?: string }>(req);
+  const name = text(b.name, 80);
+  if (name.length < 3) throw new HttpError(400, 'Give the form a name.');
+  const taken = got(await db().from('processes').select('key, name, number_prefix'));
+  if (taken.some((t: any) => t.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, 'There is already a form with that name.');
+  let key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40); if (!/^[a-z]/.test(key)) key = `form_${key}`;
+  while (taken.some((t: any) => t.key === key)) key += '_2';
+  // The letters in front of the request number, for example EXP-1004.
+  const letters = name.toUpperCase().replace(/[^A-Z ]/g, '').split(' ').filter(Boolean);
+  let prefix = (letters.length >= 3 ? letters.slice(0, 3).map(w => w[0]).join('') : (letters.join('') + 'XXX').slice(0, 3));
+  for (let n = 2; taken.some((t: any) => t.number_prefix === prefix); n++) prefix = prefix.slice(0, 2) + n;
+  const wf = got(await db().from('workflows').insert({ name: `${name} · ${new Date().toISOString()}`, created_by: user.id }).select('id').single());
+  const step = await db().from('workflow_steps').insert({ workflow_id: wf.id, position: 1, name: 'Director approval', kind: 'approve', approver: 'role', approver_role: 'director' });
+  if (step.error) { await db().from('workflows').delete().eq('id', wf.id); throw step.error; }
+  const made = await db().from('processes').insert({ key, name, description: text(b.description, 200) || null, number_prefix: prefix, workflow_id: wf.id, owner_id: user.id, active: false,
+    form: { fields: [{ key: 'details', label: 'Details', kind: 'long_text', required: true }] }, filing: { category: 'Receipts and request records', tags: [name.slice(0, 40)] } }).select('id').single();
+  if (made.error) { await db().from('workflows').delete().eq('id', wf.id); throw made.error; }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'process.create', entity: 'process', entity_id: made.data.id, detail: { key, name, prefix } });
+  return { key };
 }) });

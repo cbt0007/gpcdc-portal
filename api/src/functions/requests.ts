@@ -96,7 +96,7 @@ app.http('submissions-create', { methods: ['POST'], authLevel: 'anonymous', rout
   const first = nextStep(steps, 0, { total: c.total });
   const now = new Date().toISOString();
   const sub = got(await db().from('submissions').insert({
-    process_id: p.id, workflow_id: p.workflow_id, submitted_by: user.id, data: c.data, total: c.total, summary: c.summary, dedupe_keys: c.dedupeKeys,
+    process_id: p.id, workflow_id: p.workflow_id, form: p.form, submitted_by: user.id, data: c.data, total: c.total, summary: c.summary, dedupe_keys: c.dedupeKeys,
     status: first ? 'in_progress' : 'complete', current_step: first?.position ?? null, assigned_to: first ? await assigneeFor(first, user.id) : null,
     waiting_since: first ? now : null, closed_at: first ? null : now,
   }).select('id, number').single());
@@ -137,7 +137,7 @@ app.http('submissions-get', { methods: ['GET'], authLevel: 'anonymous', route: '
   const step = steps.find(x => x.position === s.current_step) ?? null;
   const canAct = !!got(await db().rpc('can_act_on', { p_user: user.id, p_sub: s.id }));
   return {
-    id: s.id, label, process_name: p.name, form: p.form, data: s.data, total: s.total, status: s.status,
+    id: s.id, label, process_name: p.name, form: s.form ?? p.form, data: s.data, total: s.total, status: s.status,
     submitted_by_name: name(s.submitted_by), submitted_at: s.submitted_at, waiting_since: s.waiting_since, closed_at: s.closed_at,
     steps: steps.map(x => ({ position: x.position, name: x.name, state: s.status === 'complete' || (s.current_step != null && x.position < s.current_step) ? 'done' : x.position === s.current_step ? 'now' : 'later' })),
     waiting_on: got(await db().rpc('waiting_on_label', { p_sub: s.id })),

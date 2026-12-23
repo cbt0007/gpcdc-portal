@@ -141,9 +141,14 @@ One setting to change in Supabase before going live: Authentication, Sign In / P
 | Staff offboarding: Director approval, then five close-out steps an Admin marks done in order (BambooHR, sign-in blocked, mailbox to shared, OneDrive copied, license removed last) | Built | End-to-end run: steps only open one at a time, each needs its detail, license removal cannot be recorded early. The steps are a checklist: the Admin still does each one in Microsoft 365 and BambooHR by hand |
 | Admin, People: set each person's manager. Admin, Lists: tie a card to one person | Built | End-to-end run through the API (self, loops and outside accounts refused). Clicked through at phone size |
 | Admin, Forms: for each form, who can send it, switch it on or off, and a step builder (add, remove, reorder; approval or task; goes to the sender's manager, a role or a named person; only above or below an amount; what to enter at a task step; where a sent-back request goes) | Built | End-to-end run through the API: a request sent before a change finished on its old steps, new requests used the new ones, the amount rule skipped and applied correctly. Clicked through at phone size |
-| Changing a form's questions (the fields people fill in), and creating a brand-new form | Not built | Done in the database for now |
+| Admin, Forms: questions builder (add, remove, reorder, reword; short or long answer, date, date and time, number, dollar amount, choices, pick from a list, file or photo; required or not), for the form and for its repeating lines | Built | End-to-end run through the API; clicked through at phone size |
+| A question another part of the form depends on (a total, a rule, the duplicate check, a worked-out value) can be reworded but not removed or retyped | Built | Unit tests and the end-to-end run |
+| New form: an Admin names it; it starts switched off with one question and one approval step, gets its own number prefix, and is built out with the two builders | Built | End-to-end run: created, built, switched on, sent, approved |
+| A request keeps the questions it was sent with, so changing a form never garbles old requests | Built | End-to-end run |
+| Adding a repeating-lines section, a total, or an automatic rule to a form from the screen | Not built | The six built-in forms have theirs; a new form is header questions only |
+| Managers building forms for their own team | Not built | Admin-only for now |
 | Vendors, expense categories, account codes and cards | Empty | An Admin adds them under Admin, Lists. Daily Expense and Request for Payment cannot be sent until they exist. |
-| Database changes `0012` to `0016` | Live in Supabase | |
+| Database changes `0012` to `0017` | Live in Supabase | |
 
 ## Computer layout (added 2026-12-22)
 

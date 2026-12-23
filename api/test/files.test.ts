@@ -245,3 +245,39 @@ test('step builder: what an Admin may save', async () => {
   assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager', condition: { op: 'or 1=1', value: 5 } }]), /not complete/);
   assert.match(bad([{ name: 'A', kind: 'approve', approver: 'manager', condition: { op: '>', value: 5 } }]), /has to apply to every request/);
 });
+
+test('questions builder: what an Admin may save', async () => {
+  const { cleanFields, lockedKeys } = await import('../src/lib/forms');
+  const form: any = { fields: [{ key: 'time_in', label: 'Time in', kind: 'datetime', required: true }, { key: 'time_out', label: 'Time out', kind: 'datetime', required: true },
+      { key: 'hours', label: 'Hours', kind: 'calculated', formula: 'hours_between(time_in,time_out)' }, { key: 'basis', label: 'Basis', kind: 'choice', choices: ['A', 'Other'] },
+      { key: 'why', label: 'Explain', kind: 'text', required_when: { field: 'basis', equals: 'Other' } }, { key: 'notes', label: 'Notes', kind: 'long_text' },
+      { key: 'location', label: 'Location', kind: 'list', list: 'programs', default_from_profile: 'location' }],
+    lines: { label: 'Line', fields: [{ key: 'amount', label: 'Amount', kind: 'money' }, { key: 'vendor', label: 'Vendor', kind: 'list', list: 'vendors' }, { key: 'memo', label: 'Memo', kind: 'text' }] },
+    rules: [{ check: 'time_out > time_in', message: 'x' }, { check: 'hours <= 16', message: 'y' }], total: { sum: 'lines.amount' }, dedupe: ['submitter', 'time_in', 'lines.vendor'] };
+  const L = lockedKeys(form);
+  assert.deepEqual([...L.fields].sort(), ['basis', 'hours', 'time_in', 'time_out']); assert.deepEqual([...L.lines].sort(), ['amount', 'vendor']);
+  const lists = ['programs', 'vendors'];
+  const send = (f: unknown) => cleanFields(f, form.fields, L.fields, lists, 'The form');
+  const all = form.fields.map((f: any) => ({ ...f }));
+
+  const r = send([...all.slice(0, 5), { key: 'location', label: 'Work site', kind: 'list', list: 'vendors', required: true }, { label: 'Mileage driven?', kind: 'number' },
+    { label: 'Trip type', kind: 'choice', choices: [' Local ', 'Local', '', 'Out of town'] }, { key: 'time_in', label: 'dup' }].slice(0, 8)).fields!;
+  assert.deepEqual(r.map(f => f.key), ['time_in', 'time_out', 'hours', 'basis', 'why', 'location', 'mileage_driven', 'trip_type'], 'old questions keep their keys, new ones get one from their wording; Notes was removed');
+  assert.deepEqual(r[5], { key: 'location', label: 'Work site', kind: 'list', list: 'vendors', default_from_profile: 'location', required: true }, 'special behaviour survives an edit');
+  assert.deepEqual(r[7].choices, ['Local', 'Out of town']);
+  const sneaky = send([{ key: 'time_in', label: 'Clock in', kind: 'text', required: false }, ...all.slice(1)]).fields!;
+  assert.deepEqual([sneaky[0].kind, sneaky[0].label, sneaky[0].required], ['datetime', 'Clock in', false], 'a question a rule depends on can be reworded or made optional, not retyped');
+  assert.equal(send([{ ...all[2], label: 'Total hours', kind: 'text', formula: 'evil()' }, ...all.filter((_: any, i: number) => i !== 2)]).fields![0].formula, 'hours_between(time_in,time_out)');
+
+  assert.match(send(all.filter((f: any) => f.key !== 'time_in')).problem!, /"Time in" cannot be removed/);
+  assert.match(send(all.filter((f: any) => f.key !== 'basis')).problem!, /"Basis" cannot be removed/);
+  assert.match(send([]).problem!, /at least one question/);
+  assert.match(send([...all, { label: '', kind: 'text' }]).problem!, /needs its wording/);
+  assert.match(send([...all, { label: 'X', kind: 'script' }]).problem!, /what kind of answer/);
+  assert.match(send([...all, { label: 'X', kind: 'choice', choices: ['only one'] }]).problem!, /at least two choices/);
+  assert.match(send([...all, { label: 'X', kind: 'list', list: 'users' }]).problem!, /which list/);
+  assert.match(send([...all, all[5]]).problem!, /listed twice/);
+  assert.match(cleanFields(form.lines.fields.slice(1), form.lines.fields, L.lines, lists, 'Each line').problem!, /"Amount" cannot be removed/);
+  const k = send([...all, { label: '2026 budget code', kind: 'text' }, { label: 'Notes', kind: 'text' }]).fields!;
+  assert.deepEqual(k.slice(-2).map(f => f.key), ['q_2026_budget_code', 'notes_2'], 'keys always start with a letter and never collide');
+});

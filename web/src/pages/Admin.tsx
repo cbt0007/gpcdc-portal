@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, Me, Permission, Role, StepDef } from '../api';
+import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, Permission, Role, StepDef } from '../api';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
 const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
@@ -328,7 +328,14 @@ function Forms() {
   const [open, setOpen] = useState('');
   const [steps, setSteps] = useState<StepDef[]>([]);
   const [saved, setSaved] = useState('');
-  const load = () => api.admin.processes().then(r => setProcs(r.processes)).catch(e => setError(msg(e, 'Forms could not be loaded.')));
+  const [fields, setFields] = useState<FormField[]>([]);
+  const [lineFields, setLineFields] = useState<FormField[] | null>(null);
+  const [lists, setLists] = useState<{ key: string; name: string }[]>([]);
+  const [qSaved, setQSaved] = useState('');
+  const [newName, setNewName] = useState('');
+  const [adding, setAdding] = useState(false);
+  const openForm = (x: AdminProcess) => { setOpen(x.key); setSteps(x.steps.map(s => ({ ...s }))); setFields(x.fields.map(f => ({ ...f }))); setLineFields(x.line_fields ? x.line_fields.map(f => ({ ...f })) : null); setSaved(''); setQSaved(''); setError(''); };
+  const load = () => api.admin.processes().then(r => { setProcs(r.processes); setLists(r.lists); }).catch(e => setError(msg(e, 'Forms could not be loaded.')));
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); api.admin.users().then(r => setStaff(r.users.filter(u => u.kind === 'staff' && u.active))).catch(() => undefined); }, []);
   const p = procs?.find(x => x.key === open);
@@ -346,8 +353,21 @@ function Forms() {
         <div key={x.key} className="row"><div className="m"><b>{x.name}</b>
           <small>{[x.active ? null : 'Switched off', `Sent by ${ROLE[x.submit_min_role]}s and above`, x.open_requests ? `${x.open_requests} in progress` : null].filter(Boolean).join(' · ')}</small>
           <small>{x.steps.map(s => s.name).join(' → ')}</small></div>
-          <button className="btn sm alt" onClick={() => { setOpen(x.key); setSteps(x.steps.map(s => ({ ...s }))); setSaved(''); setError(''); }} aria-label={`Change ${x.name}`}>Change</button></div>
+          <button className="btn sm alt" onClick={() => openForm(x)} aria-label={`Change ${x.name}`}>Change</button></div>
       ))}</div>
+      {!adding ? <button className="btn alt" onClick={() => setAdding(true)}>New form</button> : <div className="card form">
+        <label htmlFor="nf-name">Name of the new form</label>
+        <input id="nf-name" value={newName} onChange={e => setNewName(e.target.value)} placeholder="For example: Supply order" />
+        <p className="note">It starts switched off, with one question and one approval step. Build it out, then switch it on.</p>
+        <div className="btns">
+          <button className="btn" disabled={busy} onClick={async () => {
+            let key = ''; if (!(await save(async () => { key = (await api.admin.createProcess(newName, '')).key; }))) return;
+            setNewName(''); setAdding(false);
+            const made = (await api.admin.processes()).processes.find(x => x.key === key); if (made) openForm(made);
+          }}>Create</button>
+          <button className="btn alt" onClick={() => setAdding(false)}>Cancel</button>
+        </div>
+      </div>}
     </>
   );
   return (
@@ -362,6 +382,17 @@ function Forms() {
         <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.updateProcess(p.key, { active: !p.active }))}>{p.active ? 'Switch this form off' : 'Switch this form back on'}</button>
         {!p.active && <p className="note">Switched off: nobody can send a new one. Requests already sent carry on.</p>}
       </div>
+
+      <h2>Questions</h2>
+      <p className="note">What people fill in. Requests already sent keep the questions they were sent with.</p>
+      <Questions id="q" fields={fields} locked={p.locked.fields} lists={lists} onChange={f => { setFields(f); setQSaved(''); setError(''); }} />
+      {lineFields && <>
+        <h2>For each {p.line_label?.toLowerCase()}</h2>
+        <p className="note">People can add as many {p.line_label?.toLowerCase()}s as they need. These questions repeat for each one.</p>
+        <Questions id="lq" fields={lineFields} locked={p.locked.lines} lists={lists} onChange={f => { setLineFields(f); setQSaved(''); setError(''); }} />
+      </>}
+      {qSaved && <p className="note" role="status">{qSaved}</p>}
+      <button className="btn" disabled={busy} onClick={async () => { if (await save(() => api.admin.saveQuestions(p.key, fields, lineFields))) setQSaved('Questions saved.'); }}>{busy ? 'Saving…' : 'Save questions'}</button>
 
       <h2>Steps</h2>
       <p className="note">Steps happen in order. These rules sit on top of every step: an Admin can act on any step, the Executive Director can approve anyone's request but their own, and the Executive Director's own requests go to a Board Approver.</p>
@@ -417,6 +448,47 @@ function Forms() {
       {saved && <p className="note" role="status">{saved}</p>}
       <button className="btn" disabled={busy} onClick={async () => { if (await save(() => api.admin.saveSteps(p.key, steps))) setSaved('Steps saved.'); }}>{busy ? 'Saving…' : 'Save steps'}</button>
       <button className="btn alt" onClick={() => setOpen('')}>Back to forms</button>
+    </>
+  );
+}
+
+const KIND: Record<string, string> = { text: 'A short answer', long_text: 'A longer answer', date: 'A date', datetime: 'A date and time', number: 'A number', money: 'A dollar amount',
+  choice: 'One of a few choices', list: 'A pick from a list', file: 'A file or photo' };
+
+/** The questions on a form, in order. A question another part of the form depends on can be reworded but not removed or retyped. */
+function Questions({ id, fields, locked, lists, onChange }: { id: string; fields: FormField[]; locked: string[]; lists: { key: string; name: string }[]; onChange: (f: FormField[]) => void }) {
+  const edit = (i: number, change: Partial<FormField>) => onChange(fields.map((f, j) => j === i ? { ...f, ...change } : f));
+  const move = (i: number, by: number) => { const n = [...fields]; [n[i], n[i + by]] = [n[i + by], n[i]]; onChange(n); };
+  return (
+    <>
+      {fields.map((f, i) => {
+        const fixed = f.kind === 'calculated' || locked.includes(f.key);
+        return (
+          <fieldset key={f.key || `new${i}`} className="line form">
+            <legend>Question {i + 1}</legend>
+            <label htmlFor={`${id}${i}-label`}>Wording</label>
+            <input id={`${id}${i}-label`} value={f.label} onChange={e => edit(i, { label: e.target.value })} placeholder="For example: Reason for purchase" />
+            {fixed ? <p className="note">{f.kind === 'calculated' ? 'Worked out automatically from other answers.' : `${KIND[f.kind ?? 'text']}. Another part of this form depends on this question, so it cannot be removed or changed to a different kind.`}</p> : <>
+              <label htmlFor={`${id}${i}-kind`}>Kind of answer</label>
+              <select id={`${id}${i}-kind`} value={f.kind ?? 'text'} onChange={e => edit(i, { kind: e.target.value, choices: e.target.value === 'choice' ? f.choices ?? [] : undefined, list: e.target.value === 'list' ? f.list ?? lists[0]?.key : undefined })}>
+                {Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              {f.kind === 'choice' && <><label htmlFor={`${id}${i}-choices`}>Choices, one per line</label>
+                <textarea id={`${id}${i}-choices`} rows={3} value={(f.choices ?? []).join('\n')} onChange={e => edit(i, { choices: e.target.value.split('\n') })} /></>}
+              {f.kind === 'list' && <><label htmlFor={`${id}${i}-list`}>Which list</label>
+                <select id={`${id}${i}-list`} value={f.list ?? ''} onChange={e => edit(i, { list: e.target.value })}>{lists.map(l => <option key={l.key} value={l.key}>{l.name}</option>)}</select></>}
+            </>}
+            {f.kind !== 'calculated' && <label className="check"><input type="checkbox" checked={!!f.required} onChange={e => edit(i, { required: e.target.checked })} /> Has to be answered</label>}
+            {f.required_when && <p className="note">Also needed when an earlier answer is “{f.required_when.equals}”.</p>}
+            <div className="chips">
+              <button type="button" className="btn sm alt" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move question ${i + 1} up`}>Move up</button>
+              <button type="button" className="btn sm alt" disabled={i === fields.length - 1} onClick={() => move(i, 1)} aria-label={`Move question ${i + 1} down`}>Move down</button>
+              <button type="button" className="btn sm alt" disabled={fixed || fields.length === 1} onClick={() => onChange(fields.filter((_, j) => j !== i))} aria-label={`Remove question ${i + 1}`}>Remove</button>
+            </div>
+          </fieldset>
+        );
+      })}
+      <button className="btn alt" disabled={fields.length >= 40} onClick={() => onChange([...fields, { key: '', label: '', kind: 'text', required: false }])}>Add a question</button>
     </>
   );
 }

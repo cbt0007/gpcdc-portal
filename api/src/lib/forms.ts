@@ -217,3 +217,59 @@ export function cleanSteps(input: unknown, formHasTotal: boolean): { steps?: Ste
   if (steps.every(s => s.condition)) return { problem: 'At least one step has to apply to every request. Take the amount rule off one of them.' };
   return { steps };
 }
+
+// ---------------------------------------------------------------- an Admin editing a form's questions
+
+const KINDS = ['text', 'long_text', 'date', 'datetime', 'number', 'money', 'choice', 'list', 'file'];
+
+/** The questions a form's own rules depend on. These cannot be removed or have their type changed from the builder. */
+export function lockedKeys(form: FormDef): { fields: Set<string>; lines: Set<string> } {
+  const fields = new Set<string>(), lines = new Set<string>();
+  const add = (path: string) => { if (path.startsWith('lines.')) lines.add(path.slice(6)); else if (path !== 'submitter') fields.add(path); };
+  for (const r of form.rules ?? []) for (const w of r.check.match(/[a-z_][a-z0-9_]*/gi) ?? []) fields.add(w);
+  for (const p of form.dedupe ?? []) add(p);
+  if (form.total?.sum) add(form.total.sum);
+  for (const p of form.total?.sum_product ?? []) add(p);
+  for (const [defs, into] of [[form.fields, fields], [form.lines?.fields ?? [], lines]] as const) for (const f of defs) {
+    if (f.required_when) into.add(f.required_when.field);
+    if (f.kind === 'calculated') { into.add(f.key); for (const w of f.formula?.match(/\((.*)\)/)?.[1].split(',') ?? []) into.add(w.trim()); }
+  }
+  return { fields, lines };
+}
+
+/**
+ * Checks a set of questions typed into the builder against the ones stored now.
+ * A question that already exists keeps its key and its special behaviour; a new one gets a key made from its label.
+ */
+export function cleanFields(input: unknown, existing: Field[], locked: Set<string>, listKeys: string[], what: string): { fields?: Field[]; problem?: string } {
+  if (!Array.isArray(input) || !input.length) return { problem: `${what} needs at least one question.` };
+  if (input.length > 40) return { problem: 'That is more than 40 questions. Trim it down.' };
+  const out: Field[] = [];
+  for (const [i, raw] of input.entries()) {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, n = `Question ${i + 1}`;
+    const label = String(r.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!label) return { problem: `${n} needs its wording.` };
+    const old = existing.find(f => f.key === r.key);
+    if (old && out.some(f => f.key === old.key)) return { problem: `"${label}" is listed twice.` };
+    if (old && (old.kind === 'calculated' || locked.has(old.key))) {
+      // Something else on the form depends on this one: only its wording and whether it is required can change.
+      out.push({ ...old, label, ...(old.kind === 'calculated' ? {} : { required: r.required !== false }) });
+      continue;
+    }
+    if (!KINDS.includes(r.kind)) return { problem: `${n}: choose what kind of answer it takes.` };
+    const f: Field = { ...(old ?? {}), key: old?.key ?? '', label, kind: r.kind, required: !!r.required };
+    delete f.choices; delete f.list;
+    if (r.kind === 'choice') {
+      const choices = [...new Set((Array.isArray(r.choices) ? r.choices : []).map((c: unknown) => String(c ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))] as string[];
+      if (choices.length < 2) return { problem: `${n}: give at least two choices.` };
+      if (choices.length > 30) return { problem: `${n}: that is more than 30 choices. Use a list instead.` };
+      f.choices = choices;
+    }
+    if (r.kind === 'list') { if (!listKeys.includes(r.list)) return { problem: `${n}: choose which list it picks from.` }; f.list = r.list; } else delete f.own_only;
+    if (!f.key) { let key = slug(label); if (!/^[a-z]/.test(key)) key = `q_${key}`; while (out.some(x => x.key === key) || existing.some(x => x.key === key)) key += '_2'; f.key = key; }
+    out.push(f);
+  }
+  const missing = [...locked].filter(k => existing.some(f => f.key === k) && !out.some(f => f.key === k));
+  if (missing.length) return { problem: `"${existing.find(f => f.key === missing[0])!.label}" cannot be removed: another part of this form depends on it.` };
+  return { fields: out };
+}

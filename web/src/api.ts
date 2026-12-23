@@ -41,7 +41,8 @@ export interface RequestDetail { id: string; label: string; process_name: string
   documents: { id: string; name: string }[]; can_act: boolean; act: { kind: 'approve' | 'record'; name: string; fields: FormField[] } | null; can_cancel: boolean; can_reassign: boolean }
 export interface StepDef { name: string; kind: 'approve' | 'record'; approver: 'manager' | 'role' | 'user'; approver_role: Role | null; approver_user: string | null;
   condition: { field: 'total'; op: string; value: number } | null; on_reject: 'to_submitter' | 'back_one_step'; record_fields: { key?: string; label: string; kind?: string; required?: boolean }[] | null; action_key: string | null }
-export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[] }
+export interface AdminProcess { key: string; name: string; description: string | null; submit_min_role: Role; active: boolean; has_total: boolean; open_requests: number; steps: StepDef[];
+  fields: FormField[]; line_label: string | null; line_fields: FormField[] | null; locked: { fields: string[]; lines: string[] } }
 export class FormProblems extends Error { constructor(message: string, public problems: { path: string; message: string }[], public duplicate: boolean) { super(message); } }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -162,7 +163,9 @@ export const api = {
     addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
     updateListItem: (id: string, change: { label?: string; active?: boolean; owner_id?: string | null }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('admin/activity'),
-    processes: () => call<{ processes: AdminProcess[] }>('admin/processes'),
+    processes: () => call<{ processes: AdminProcess[]; lists: { key: string; name: string }[] }>('admin/processes'),
+    createProcess: (name: string, description: string) => call<{ key: string }>('admin/processes', { method: 'POST', body: JSON.stringify({ name, description }) }),
+    saveQuestions: (key: string, fields: FormField[], line_fields: FormField[] | null) => call<{ ok: true }>(`admin/processes/${key}/questions`, { method: 'PUT', body: JSON.stringify({ fields, line_fields }) }),
     updateProcess: (key: string, change: { name?: string; description?: string; submit_min_role?: Role; active?: boolean }) => call<{ ok: true }>(`admin/processes/${key}`, { method: 'PATCH', body: JSON.stringify(change) }),
     saveSteps: (key: string, steps: StepDef[]) => call<{ ok: true }>(`admin/processes/${key}/steps`, { method: 'PUT', body: JSON.stringify({ steps }) }),
     invites: () => call<{ invites: { id: string; email: string; created_at: string }[] }>('admin/invites'),
