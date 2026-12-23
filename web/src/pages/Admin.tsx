@@ -1,0 +1,264 @@
+import { useEffect, useState } from 'react';
+import { Activity, AdminCategory, AdminList, AdminUser, api, ApiError, Me, Permission, Role } from '../api';
+
+const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
+const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
+const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Storage', 'Activity'] as const;
+const msg = (e: unknown, fallback: string) => e instanceof ApiError ? e.message : fallback;
+const when = (s: string | null) => s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
+
+/** Runs a change, shows any problem in plain words, and reloads the section afterward. */
+function useSaver(reload: () => void) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (work: () => Promise<unknown>, fallback = 'That change did not save. Check your connection and try again.') => {
+    setBusy(true); setError('');
+    try { await work(); reload(); return true; } catch (e) { setError(msg(e, fallback)); reload(); return false; } finally { setBusy(false); }
+  };
+  return { error, setError, busy, save };
+}
+
+export default function Admin({ me }: { me: Me }) {
+  const [section, setSection] = useState<typeof SECTIONS[number]>('People');
+  return (
+    <>
+      <h1>Admin</h1>
+      <div className="chips" role="tablist" aria-label="Admin sections">
+        {SECTIONS.map(s => <button key={s} role="tab" aria-selected={section === s} className={`chip ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>{s}</button>)}
+      </div>
+      {section === 'People' && <People me={me} />}
+      {section === 'Permissions' && <Permissions />}
+      {section === 'Categories' && <Categories />}
+      {section === 'Lists' && <Lists />}
+      {section === 'Storage' && <Storage />}
+      {section === 'Activity' && <ActivityLog />}
+    </>
+  );
+}
+
+function People({ me }: { me: Me }) {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [perms, setPerms] = useState<Permission[]>([]);
+  const [open, setOpen] = useState('');
+  const [q, setQ] = useState('');
+  const load = () => Promise.all([api.admin.users(), api.admin.permissions()]).then(([u, p]) => { setUsers(u.users); setPerms(p.permissions); }).catch(e => setError(msg(e, 'People could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  const shown = users?.filter(u => !q.trim() || `${u.display_name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase()));
+
+  return (
+    <>
+      <p className="note">People appear here after their first sign-in. Everyone starts as a Viewer. Name, title and manager come from BambooHR and Microsoft and are not changed here.</p>
+      <div className="form bare"><label htmlFor="a-q">Find a person</label><input id="a-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or email" /></div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {users === null && !error && <p className="note">Loading…</p>}
+      {shown?.length === 0 && <div className="card note">{users?.length ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</div>}
+      <div className="list">
+        {shown?.map(u => (
+          <div key={u.id} className="row">
+            <div className="m">
+              <b>{u.display_name}{u.id === me.user.id ? ' (you)' : ''}</b>
+              <small>{[u.email, u.title, u.kind === 'outside' ? 'Outside account' : ROLE[u.role], u.active ? null : 'Switched off'].filter(Boolean).join(' · ')}</small>
+              {u.permissions.length > 0 && <div className="chips">{u.permissions.map(k => <span key={k} className="pill">{perms.find(p => p.key === k)?.name ?? k}</span>)}</div>}
+              {open === u.id ? (
+                <div className="form">
+                  {u.kind === 'staff' && <>
+                    <label htmlFor={`r-${u.id}`}>Role</label>
+                    <select id={`r-${u.id}`} value={u.role} disabled={busy} onChange={e => save(() => api.admin.updateUser(u.id, { role: e.target.value as Role }))}>
+                      {ROLES.map(r => <option key={r} value={r}>{ROLE[r]}</option>)}
+                    </select>
+                  </>}
+                  <b>Add-on permissions</b>
+                  {perms.map(p => (
+                    <label key={p.key} className="check">
+                      <input type="checkbox" disabled={busy} checked={u.permissions.includes(p.key)}
+                        onChange={e => save(() => api.admin.setUserPermissions(u.id, e.target.checked ? [...u.permissions, p.key] : u.permissions.filter(k => k !== p.key)))} />
+                      <span>{p.name}{p.description ? <small> · {p.description}</small> : null}{u.kind === 'staff' && p.roles.includes(u.role) ? <small> · already included in the {ROLE[u.role]} role</small> : null}</span>
+                    </label>
+                  ))}
+                  <small>Last signed in: {when(u.last_sign_in)}</small>
+                  <div className="chips">
+                    <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.updateUser(u.id, { active: !u.active }))}>{u.active ? 'Switch this account off' : 'Switch this account back on'}</button>
+                    <button className="btn sm alt" onClick={() => setOpen('')}>Done</button>
+                  </div>
+                </div>
+              ) : <div className="chips"><button className="btn sm alt" onClick={() => { setOpen(u.id); setError(''); }}>Change</button></div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Permissions() {
+  const [perms, setPerms] = useState<Permission[] | null>(null);
+  const [name, setName] = useState(''); const [description, setDescription] = useState('');
+  const load = () => api.admin.permissions().then(r => setPerms(r.permissions)).catch(e => setError(msg(e, 'Permissions could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  return (
+    <>
+      <p className="note">An add-on permission opens one extra area. Give it to individual people under People, or tick a role here to give it to everyone in that role.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {perms === null && !error && <p className="note">Loading…</p>}
+      <div className="list">
+        {perms?.map(p => (
+          <div key={p.key} className="row"><div className="m">
+            <b>{p.name}</b>{p.description && <small>{p.description}</small>}
+            <small>Given automatically to:</small>
+            <div className="chips">
+              {ROLES.map(r => (
+                <label key={r} className="check"><input type="checkbox" disabled={busy} checked={p.roles.includes(r)}
+                  onChange={e => save(() => api.admin.setPermissionRoles(p.key, e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r)))} /> {ROLE[r]}</label>
+              ))}
+            </div>
+            {p.roles.length === 0 && <small>No role. Only the people you tick under People have it.</small>}
+          </div></div>
+        ))}
+      </div>
+      <div className="card form">
+        <b>New add-on permission</b>
+        <label htmlFor="p-name">Name</label><input id="p-name" value={name} onChange={e => setName(e.target.value)} placeholder="For example: Grant files" />
+        <label htmlFor="p-desc">What it opens (optional)</label><input id="p-desc" value={description} onChange={e => setDescription(e.target.value)} />
+        <button className="btn" disabled={busy} onClick={async () => { if (await save(() => api.admin.createPermission(name, description))) { setName(''); setDescription(''); } }}>Add permission</button>
+        <p className="note">A new permission does nothing until a category or announcement is set to require it.</p>
+      </div>
+    </>
+  );
+}
+
+function Categories() {
+  const [cats, setCats] = useState<AdminCategory[] | null>(null);
+  const [perms, setPerms] = useState<Permission[]>([]);
+  const [open, setOpen] = useState('');
+  const [draft, setDraft] = useState<Partial<AdminCategory>>({});
+  const blank: Partial<AdminCategory> = { name: '', min_role: 'viewer', permission_key: null, team_only: false, retention_months: null };
+  const load = () => Promise.all([api.admin.categories(), api.admin.permissions()]).then(([c, p]) => { setCats(c.categories); setPerms(p.permissions); }).catch(e => setError(msg(e, 'Categories could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  const who = (c: AdminCategory) => c.permission_key ? `Only people with ${perms.find(p => p.key === c.permission_key)?.name ?? c.permission_key}` : `${ROLE[c.min_role]} and above`;
+
+  const form = (id: string) => (
+    <div className="form">
+      <label htmlFor={`c-n${id}`}>Name</label>
+      <input id={`c-n${id}`} value={draft.name ?? ''} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
+      <label htmlFor={`c-p${id}`}>Who can see it</label>
+      <select id={`c-p${id}`} value={draft.permission_key ? `p:${draft.permission_key}` : `r:${draft.min_role ?? 'viewer'}`}
+        onChange={e => { const [k, v] = [e.target.value.slice(0, 1), e.target.value.slice(2)]; setDraft(d => k === 'p' ? { ...d, permission_key: v } : { ...d, permission_key: null, min_role: v as Role }); }}>
+        {ROLES.map(r => <option key={r} value={`r:${r}`}>{ROLE[r]} and above</option>)}
+        {perms.map(p => <option key={p.key} value={`p:${p.key}`}>Only people with: {p.name}</option>)}
+      </select>
+      <label className="check"><input type="checkbox" checked={!!draft.team_only} onChange={e => setDraft(d => ({ ...d, team_only: e.target.checked }))} /> Each person sees only their own files here (plus their managers, Directors and Admins)</label>
+      <label htmlFor={`c-r${id}`}>Keep files for (months, leave empty for no limit)</label>
+      <input id={`c-r${id}`} inputMode="numeric" value={draft.retention_months ?? ''} onChange={e => setDraft(d => ({ ...d, retention_months: e.target.value === '' ? null : Number(e.target.value) }))} />
+      <p className="note">When the time is up the file is flagged for an Admin to review. Nothing is deleted automatically.</p>
+    </div>
+  );
+
+  return (
+    <>
+      <p className="note">Categories are how documents are organized. Rename or rearrange them at any time; documents keep their links.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {cats === null && !error && <p className="note">Loading…</p>}
+      <div className="list">
+        {cats?.map(c => (
+          <div key={c.id} className="row"><div className="m">
+            <b>{c.name}{c.active ? '' : ' (switched off)'}</b>
+            <small>{[who(c), c.team_only ? 'own files only' : null, c.retention_months ? `keep ${c.retention_months} months` : null, `${c.document_count} ${c.document_count === 1 ? 'document' : 'documents'}`].filter(Boolean).join(' · ')}</small>
+            {open === c.id ? <>
+              {form(c.id)}
+              <div className="chips">
+                <button className="btn sm" disabled={busy} onClick={async () => { if (await save(() => api.admin.updateCategory(c.id, draft))) setOpen(''); }}>Save</button>
+                <button className="btn sm alt" disabled={busy} onClick={async () => { if (await save(() => api.admin.updateCategory(c.id, { active: !c.active }))) setOpen(''); }}>{c.active ? 'Switch off' : 'Switch back on'}</button>
+                <button className="btn sm alt" onClick={() => setOpen('')}>Cancel</button>
+              </div>
+              {c.active && c.document_count > 0 && <small>Switching off hides this category and its {c.document_count} {c.document_count === 1 ? 'document' : 'documents'} from everyone. Nothing is deleted, and switching it back on brings them back.</small>}
+            </> : <div className="chips"><button className="btn sm alt" onClick={() => { setOpen(c.id); setDraft({ name: c.name, min_role: c.min_role, permission_key: c.permission_key, team_only: c.team_only, retention_months: c.retention_months }); setError(''); }}>Change</button></div>}
+          </div></div>
+        ))}
+      </div>
+      {open === 'new'
+        ? <div className="card"><b>New category</b>{form('new')}<div className="chips">
+            <button className="btn sm" disabled={busy} onClick={async () => { if (await save(() => api.admin.createCategory(draft))) setOpen(''); }}>Add category</button>
+            <button className="btn sm alt" onClick={() => setOpen('')}>Cancel</button></div></div>
+        : <button className="btn" onClick={() => { setOpen('new'); setDraft(blank); setError(''); }}>New category</button>}
+    </>
+  );
+}
+
+function Lists() {
+  const [lists, setLists] = useState<AdminList[] | null>(null);
+  const [key, setKey] = useState('');
+  const [label, setLabel] = useState('');
+  const load = () => api.admin.lists().then(r => { setLists(r.lists); setKey(k => k || r.lists[0]?.key || ''); }).catch(e => setError(msg(e, 'Lists could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  const list = lists?.find(l => l.key === key);
+  return (
+    <>
+      <p className="note">These are the choices people pick from on forms. Switching an item off removes it from the choices but keeps it on old records.</p>
+      <div className="form bare"><label htmlFor="l-key">List</label>
+        <select id="l-key" value={key} onChange={e => { setKey(e.target.value); setError(''); }}>{lists?.map(l => <option key={l.key} value={l.key}>{l.name} ({l.items.filter(i => i.active).length})</option>)}</select></div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {lists === null && !error && <p className="note">Loading…</p>}
+      {list && <>
+        {list.items.length === 0 && <div className="card note">Nothing on this list yet. Add the first one below.</div>}
+        <div className="list">
+          {list.items.map(i => (
+            <div key={i.id} className="row"><div className="m"><b>{i.label}</b>{!i.active && <small>Switched off</small>}</div>
+              <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.updateListItem(i.id, { active: !i.active }))} aria-label={`${i.active ? 'Switch off' : 'Switch on'} ${i.label}`}>{i.active ? 'Switch off' : 'Switch on'}</button>
+            </div>
+          ))}
+        </div>
+        <div className="card form">
+          <label htmlFor="l-add">Add to {list.name}</label>
+          <input id="l-add" value={label} onChange={e => setLabel(e.target.value)} />
+          <button className="btn" disabled={busy} onClick={async () => { if (await save(() => api.admin.addListItem(list.key, label))) setLabel(''); }}>Add</button>
+        </div>
+      </>}
+    </>
+  );
+}
+
+function Storage() {
+  const [s, setS] = useState<Awaited<ReturnType<typeof api.storage>> | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api.storage().then(setS).catch(e => setError(msg(e, 'Storage use could not be read.'))); }, []);
+  const gb = (n: number) => `${(n / 1073741824).toFixed(n < 10737418240 ? 1 : 0)} GB`;
+  return (
+    <>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!s && !error && <p className="note">Loading…</p>}
+      {s && <div className="card">
+        <b>{gb(s.used_bytes)} of {gb(s.total_bytes)} used ({s.percent_used}%)</b>
+        <progress value={s.used_bytes} max={s.total_bytes || 1} aria-label="Storage used" />
+        {s.warning
+          ? <p className="err" role="alert">Storage has passed {s.warn_at_percent}%. Plan for more room before it fills: clear out files that are past their keep-for date, or move storage to a larger account.</p>
+          : <p className="note">You get a warning here when storage passes {s.warn_at_percent}%.</p>}
+      </div>}
+    </>
+  );
+}
+
+const ACTION: Record<string, string> = {
+  'document.upload': 'uploaded', 'document.view': 'opened', 'user.first_sign_in': 'signed in for the first time', 'user.update': 'changed a person\'s role or account',
+  'permission.set': 'changed a person\'s add-on permissions', 'permission.create': 'added the permission', 'permission.roles': 'changed which roles get a permission',
+  'category.create': 'added the category', 'category.update': 'changed the category', 'list_item.create': 'added a list item:', 'list_item.update': 'changed a list item',
+};
+function ActivityLog() {
+  const [rows, setRows] = useState<Activity[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api.admin.activity().then(r => setRows(r.activity)).catch(e => setError(msg(e, 'Activity could not be loaded.'))); }, []);
+  return (
+    <>
+      <p className="note">The 200 most recent actions. Every upload and every time a file is opened is recorded here.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {rows === null && !error && <p className="note">Loading…</p>}
+      {rows?.length === 0 && <div className="card note">Nothing has happened yet.</div>}
+      <div className="list">
+        {rows?.map(r => <div key={r.id} className="row"><div className="m"><b>{r.who} {ACTION[r.action] ?? r.action}{r.subject ? ` ${r.subject}` : ''}</b><small>{when(r.at)}</small></div></div>)}
+      </div>
+    </>
+  );
+}

@@ -12,6 +12,14 @@ export interface Category { id: string; parent_id: string | null; name: string; 
 export interface Doc { id: string; name: string; category_id: string; category_name: string; tags: string[]; size_bytes: number | null;
   uploaded_by_name: string | null; created_at: string; expires_on: string | null }
 
+export interface AdminUser { id: string; kind: 'staff' | 'outside'; email: string; display_name: string; role: Role; active: boolean;
+  title: string | null; department: string | null; location: string | null; last_sign_in: string | null; permissions: string[] }
+export interface Permission { key: string; name: string; description: string | null; built_in: boolean; roles: Role[] }
+export interface AdminCategory { id: string; name: string; min_role: Role; permission_key: string | null; team_only: boolean;
+  retention_months: number | null; active: boolean; document_count: number }
+export interface AdminList { key: string; name: string; items: { id: string; label: string; active: boolean }[] }
+export interface Activity { id: number; at: string; action: string; who: string; subject: string | null }
+
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -110,6 +118,21 @@ export const api = {
   documents: (category?: string, q?: string) => {
     const s = new URLSearchParams(); if (category) s.set('category', category); if (q) s.set('q', q);
     return call<{ documents: Doc[] }>(`documents${s.size ? `?${s}` : ''}`);
+  },
+  admin: {
+    users: () => call<{ users: AdminUser[] }>('admin/users'),
+    updateUser: (id: string, change: { role?: Role; active?: boolean }) => call<{ ok: true }>(`admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    setUserPermissions: (id: string, keys: string[]) => call<{ permissions: string[] }>(`admin/users/${id}/permissions`, { method: 'PUT', body: JSON.stringify({ keys }) }),
+    permissions: () => call<{ permissions: Permission[] }>('admin/permissions'),
+    createPermission: (name: string, description: string) => call<{ key: string }>('admin/permissions', { method: 'POST', body: JSON.stringify({ name, description }) }),
+    setPermissionRoles: (key: string, roles: Role[]) => call<{ roles: Role[] }>(`admin/permissions/${key}/roles`, { method: 'PUT', body: JSON.stringify({ roles }) }),
+    categories: () => call<{ categories: AdminCategory[] }>('admin/categories'),
+    createCategory: (c: Partial<AdminCategory>) => call<{ id: string }>('admin/categories', { method: 'POST', body: JSON.stringify(c) }),
+    updateCategory: (id: string, c: Partial<AdminCategory>) => call<{ ok: true }>(`admin/categories/${id}`, { method: 'PATCH', body: JSON.stringify(c) }),
+    lists: () => call<{ lists: AdminList[] }>('admin/lists'),
+    addListItem: (key: string, label: string) => call<{ id: string }>(`admin/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
+    updateListItem: (id: string, change: { label?: string; active?: boolean }) => call<{ ok: true }>(`admin/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    activity: () => call<{ activity: Activity[] }>('admin/activity'),
   },
   storage: () => call<{ used_bytes: number; total_bytes: number; percent_used: number; warn_at_percent: number; warning: boolean }>('storage'),
 };

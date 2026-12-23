@@ -47,7 +47,7 @@ Last updated: December 22, 2026
 | Open or download a file, permission-checked, written to the audit log | Built | Same |
 | Who can upload where: Submitter and above, into categories they can see; add-on areas (Board, Payroll) take uploads from Admins who hold that add-on | Built | Run on a test database for all five roles, an outside user and a switched-off account |
 | Storage use for Admins, with the 80% warning | API built | No screen yet; arrives with the admin screens |
-| Database changes `0005` to `0007` | Live in Supabase | 24 tables, all locked |
+| Database changes `0005` to `0008` | Live in Supabase | 24 tables, all locked |
 | Large files: sent in pieces, up to 2 GB each by default (`MAX_UPLOAD_MB`). If the connection drops, "Carry on" picks up from the last piece that arrived. | Built | Piece-by-piece logic run against a stand-in for OneDrive. Carry-on not yet run against live services. |
 | Every file tracked: one record per file with who uploaded it, when, size, fingerprint, category and tags; every upload and every open in the audit log | Built | |
 | Tags at upload: tags for the whole batch plus tags for a single file; nothing uploads until the person presses Upload | Built | Web app builds |
@@ -55,6 +55,23 @@ Last updated: December 22, 2026
 | Saved upload sets (`0006`) | Removed in `0007` | Went past what bulk upload needs. Tables and screens taken back out; nothing had been uploaded through them. |
 | Google Drive import | Not built | Same two jobs as bulk upload: carry large files, and keep a record of every file (plus which Google account and folder it came from). No sorting rules. |
 | Connecting the real OneDrive (README step 8) | Not done | Needs Azure for the client secret's home |
+
+## Admin screens (added 2026-12-22)
+
+Admins get an Admin tab. Everyone else never sees it, and the API refuses the requests anyway.
+
+| Piece | Status | Checked how |
+| --- | --- | --- |
+| People: role, add-on permissions per person, switch an account off or on | Built | Clicked through in a phone-sized browser against a stand-in for the API |
+| The last Admin cannot be demoted, switched off or removed | Built, live in Supabase (`0008`) | Refused by the database itself on a test database: demote, switch off and delete all blocked until a second Admin exists |
+| Permissions: make a new add-on, choose which roles get one automatically | Built | Clicked through |
+| Categories: add, rename, who can see it, own-files-only, keep-for months, switch off | Built | Clicked through |
+| Lists: add items, switch items off (programs, vendors, account codes, expense categories, cards, timesheet reasons) | Built | Clicked through, including adding the same item twice |
+| Storage: how full the OneDrive is, with the 80% warning | Built | Clicked through with a stand-in at 83% |
+| Activity: the 200 most recent actions, including every upload and every file opened | Built | Clicked through |
+| Upload screen | Checked | The click-through found and fixed a bug where picked files vanished from the list before they could be uploaded. Four files run: one large, one with a dropped connection carried on from 82%, one duplicate, one small. |
+
+Not in the admin screens yet: inviting outside users, editing organization settings (name, colors, warning level), reordering categories, building processes and workflows.
 
 ## Setup progress
 

@@ -59,3 +59,6 @@ p{margin:0}
 .splash{min-height:100%;background:var(--plum);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px;text-align:center}
 .splash img{width:min(320px,80%)}
 .splash code{background:rgba(255,255,255,.15);padding:1px 5px;border-radius:4px}
+.row>.btn{align-self:flex-start;flex:none}
+.row .m>.pill{align-self:flex-start}
+.form progress,.row progress,.card progress{width:100%}

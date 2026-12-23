@@ -57,7 +57,9 @@ export default function Documents() {
     if (!target) { setUploadError('Choose a category first.'); return; }
     setUploadError('');
     // Picking files only lists them. Nothing uploads until the person has had a chance to tag them.
-    setJobs(js => [...js, ...[...files].map(file => ({ key: nextKey++, file, state: 'ready' as const, progress: 0, tags: '' }))]);
+    // Copy the picked files out first: clearing the picker below empties the browser's own list.
+    const added = [...files].map(file => ({ key: nextKey++, file, state: 'ready' as const, progress: 0, tags: '' }));
+    setJobs(js => [...js, ...added]);
     if (picker.current) picker.current.value = '';
   }
   const ready = jobs.filter(j => j.state === 'ready');
