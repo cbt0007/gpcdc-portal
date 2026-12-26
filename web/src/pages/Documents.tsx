@@ -9,7 +9,9 @@ let nextKey = 1;
 type SortKey = 'created_at' | 'name' | 'category_name' | 'size_bytes' | 'uploaded_by_name';
 const COLUMNS: { key: SortKey; label: string }[] = [{ key: 'name', label: 'Name' }, { key: 'category_name', label: 'Category' }, { key: 'created_at', label: 'Added' }, { key: 'size_bytes', label: 'Size' }, { key: 'uploaded_by_name', label: 'Added by' }];
 
-export default function Documents({ startCategory = '', importResult = '', startUpload = false }: { startCategory?: string; importResult?: string; startUpload?: boolean }) {
+export default function Documents({ startCategory = '', importResult = '', startUpload = false, canDelete = false }: { startCategory?: string; importResult?: string; startUpload?: boolean; canDelete?: boolean }) {
+  const [sure, setSure] = useState('');
+  const [removing, setRemoving] = useState('');
   const [showImport, setShowImport] = useState(!!importResult);
   const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState(startCategory);
@@ -225,7 +227,16 @@ export default function Documents({ startCategory = '', importResult = '', start
               <td className="meta">{new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
               <td className="meta num">{size(d.size_bytes)}</td>
               <td className="meta">{d.uploaded_by_name}</td>
-              <td className="go"><button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button></td>
+              <td className="go"><div className="chips">
+                <button className="btn sm alt" disabled={opening === d.id} onClick={() => open(d)} aria-label={`Open ${d.name}`}>{opening === d.id ? 'Opening…' : 'Open'}</button>
+                {canDelete && (sure === d.id
+                  ? <><button className="btn sm" disabled={removing === d.id} onClick={async () => { setRemoving(d.id); setError('');
+                        try { await api.deleteDocument(d.id); setDocs(list => list?.filter(x => x.id !== d.id) ?? null); }
+                        catch (e) { setError(e instanceof ApiError ? e.message : 'That file could not be deleted. Try again.'); }
+                        setRemoving(''); setSure(''); }}>{removing === d.id ? 'Deleting…' : 'Yes, delete'}</button>
+                      <button className="btn sm alt" disabled={removing === d.id} onClick={() => setSure('')}>Cancel</button></>
+                  : <button className="btn sm alt" onClick={() => setSure(d.id)} aria-label={`Delete ${d.name}`}>Delete</button>)}
+              </div></td>
             </tr>
           ))}
         </tbody>

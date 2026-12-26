@@ -59,7 +59,7 @@ export default function App() {
       </header>
       <main><div className="page">
         {tab === 'home' && <Home me={me} go={go} />}
-        {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} startUpload={start === 'upload'} />}
+        {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} startUpload={start === 'upload'} canDelete={isAdmin} />}
         {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} startNew={start === 'new'} />}
         {tab === 'profile' && <Profile me={me} onChange={() => api.me().then(setMe).catch(() => undefined)} />}
         {tab === 'admin' && isAdmin && <Admin me={me} onOrgChange={org => setMe(m => m && { ...m, org: { ...m.org, ...org } })} />}

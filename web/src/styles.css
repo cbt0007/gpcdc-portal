@@ -395,3 +395,4 @@ body::after{background:
 .tile span:last-child{margin-top:0}
 .tile .count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--plum);background:#fff;margin-right:-6px}
 @media (min-width:960px){ .hero{padding:22px 24px 18px} .hero h1{font-size:28px} .hero .shortcuts{grid-template-columns:none} }
+.docs td.go .chips{flex-wrap:nowrap;justify-content:flex-end}

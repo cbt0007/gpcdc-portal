@@ -121,6 +121,28 @@ app.http('uploads-cancel', { methods: ['DELETE'], authLevel: 'anonymous', route:
   return { ok: true };
 }) });
 
+// DELETE /api/documents/{id}: an Admin removes a document. The file goes to the storage account's recycle bin (Microsoft keeps it
+// there for about 93 days) and leaves the portal at once. A file that belongs to a request, or is still inside its keep-until
+// date, is refused: those are records.
+app.http('documents-delete', { methods: ['DELETE'], authLevel: 'anonymous', route: 'documents/{id}', handler: secured(async (req, user, ctx) => {
+  if (user.kind !== 'staff' || user.role !== 'admin') throw new HttpError(403, 'Only an Admin can delete a document.');
+  const id = idParam(req.params.id);
+  const doc = await db().from('documents').select('name, drive_item_id, submission_id, retain_until, size_bytes, category_id, source').eq('id', id).maybeSingle();
+  if (doc.error) throw doc.error;
+  if (!doc.data) throw new HttpError(404, 'That document was not found.');
+  if (doc.data.submission_id) throw new HttpError(409, 'This file is part of a request, so it is kept as the record of that request and cannot be deleted here.');
+  if (doc.data.retain_until && doc.data.retain_until > new Date().toISOString().slice(0, 10)) throw new HttpError(409, `This file has to be kept until ${doc.data.retain_until}, so it cannot be deleted yet.`);
+  if (doc.data.drive_item_id) {
+    try { await graph.deleteItem(doc.data.drive_item_id); }
+    catch (e) { ctx.error(e); throw storageDown(e); }
+  }
+  const gone = await db().from('documents').delete().eq('id', id);
+  if (gone.error) throw gone.error;
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'document.delete', entity: 'document', entity_id: id,
+    detail: { name: doc.data.name, size_bytes: doc.data.size_bytes, category_id: doc.data.category_id, source: doc.data.source } });
+  return { ok: true };
+}) });
+
 // GET /api/documents/{id}/download: the file itself, after a permission check. Every open is written to the audit log.
 app.http('documents-download', { methods: ['GET'], authLevel: 'anonymous', route: 'documents/{id}/download', handler: secured(async (req, user, ctx) => {
   const id = idParam(req.params.id);

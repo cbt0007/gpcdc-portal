@@ -143,6 +143,7 @@ export const api = {
   postAnnouncement: (p: Record<string, unknown>) => call<{ id: string }>('announcements', { method: 'POST', body: JSON.stringify(p) }),
   acknowledge: (id: string) => call<{ ok: true }>(`announcements/${id}/ack`, { method: 'POST' }),
   categories: () => call<{ categories: Category[] }>('categories'),
+  deleteDocument: (id: string) => call<{ ok: true }>(`documents/${id}`, { method: 'DELETE' }),
   documents: (category?: string, q?: string) => {
     const s = new URLSearchParams(); if (category) s.set('category', category); if (q) s.set('q', q);
     return call<{ documents: Doc[] }>(`documents${s.size ? `?${s}` : ''}`);
