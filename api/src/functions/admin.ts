@@ -15,7 +15,7 @@ const taken = (e: any, message: string) => e?.code === '23505' ? new HttpError(4
 // ---------------------------------------------------------------- people
 
 // GET /api/admin/users: everyone with a portal account, their role and their add-on permissions.
-app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/users', handler: secured(async (_req, user) => {
+app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/users', handler: secured(async (_req, user) => {
   admin(user);
   const users = await db().from('users').select('id, kind, email, display_name, role, active, title, department, location, last_sign_in, manager_id').order('display_name');
   const perms = await db().from('user_permissions').select('user_id, permission_key');
@@ -24,7 +24,7 @@ app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'admi
 }) });
 
 // PATCH /api/admin/users/{id}: change a role, or switch an account on or off.
-app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/users/{id}', handler: secured(async (req, user) => {
+app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/users/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
   const b = await readJson<{ role?: string; active?: boolean; manager_id?: string | null }>(req);
@@ -62,7 +62,7 @@ app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', rout
 }) });
 
 // PUT /api/admin/users/{id}/permissions: set exactly which add-on permissions one person holds.
-app.http('admin-user-permissions', { methods: ['PUT'], authLevel: 'anonymous', route: 'admin/users/{id}/permissions', handler: secured(async (req, user) => {
+app.http('admin-user-permissions', { methods: ['PUT'], authLevel: 'anonymous', route: 'manage/users/{id}/permissions', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
   const b = await readJson<{ keys?: unknown }>(req);
@@ -86,7 +86,7 @@ app.http('admin-user-permissions', { methods: ['PUT'], authLevel: 'anonymous', r
 // ---------------------------------------------------------------- add-on permissions
 
 // GET /api/admin/permissions: every add-on permission and which roles get it automatically.
-app.http('admin-permissions', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/permissions', handler: secured(async (_req, user) => {
+app.http('admin-permissions', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/permissions', handler: secured(async (_req, user) => {
   admin(user);
   const perms = await db().from('permissions').select('key, name, description, built_in').order('name');
   const roles = await db().from('role_permissions').select('role, permission_key');
@@ -95,7 +95,7 @@ app.http('admin-permissions', { methods: ['GET'], authLevel: 'anonymous', route:
 }) });
 
 // POST /api/admin/permissions: make a new add-on permission.
-app.http('admin-permission-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/permissions', handler: secured(async (req, user) => {
+app.http('admin-permission-create', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/permissions', handler: secured(async (req, user) => {
   admin(user);
   const b = await readJson<{ name?: string; description?: string }>(req);
   const name = text(b.name, 60);
@@ -109,7 +109,7 @@ app.http('admin-permission-create', { methods: ['POST'], authLevel: 'anonymous',
 }) });
 
 // PUT /api/admin/permissions/{key}/roles: choose which roles get an add-on automatically.
-app.http('admin-permission-roles', { methods: ['PUT'], authLevel: 'anonymous', route: 'admin/permissions/{key}/roles', handler: secured(async (req, user) => {
+app.http('admin-permission-roles', { methods: ['PUT'], authLevel: 'anonymous', route: 'manage/permissions/{key}/roles', handler: secured(async (req, user) => {
   admin(user);
   const key = String(req.params.key ?? '');
   const b = await readJson<{ roles?: unknown }>(req);
@@ -149,7 +149,7 @@ async function catFields(b: CatInput, creating: boolean) {
 }
 
 // GET /api/admin/categories: every category, including ones that are switched off.
-app.http('admin-categories', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/categories', handler: secured(async (_req, user) => {
+app.http('admin-categories', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/categories', handler: secured(async (_req, user) => {
   admin(user);
   const cats = await db().from('categories').select('id, name, min_role, permission_key, team_only, retention_months, active, sort').order('sort').order('name');
   const docs = await db().from('documents').select('category_id').neq('status', 'retired');
@@ -157,7 +157,7 @@ app.http('admin-categories', { methods: ['GET'], authLevel: 'anonymous', route: 
   return { categories: cats.data.map(c => ({ ...c, document_count: docs.data.filter(d => d.category_id === c.id).length })) };
 }) });
 
-app.http('admin-category-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/categories', handler: secured(async (req, user) => {
+app.http('admin-category-create', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/categories', handler: secured(async (req, user) => {
   admin(user);
   const fields = await catFields(await readJson<CatInput>(req), true);
   const last = await db().from('categories').select('sort').lt('sort', 99).order('sort', { ascending: false }).limit(1);   // 99 is the Imported holding area, kept last
@@ -168,7 +168,7 @@ app.http('admin-category-create', { methods: ['POST'], authLevel: 'anonymous', r
 }) });
 
 // PATCH /api/admin/categories/{id}: rename, change who sees it, or switch it off. Documents keep their links either way.
-app.http('admin-category-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/categories/{id}', handler: secured(async (req, user) => {
+app.http('admin-category-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/categories/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
   const fields = await catFields(await readJson<CatInput>(req), false);
@@ -182,7 +182,7 @@ app.http('admin-category-update', { methods: ['PATCH'], authLevel: 'anonymous', 
 
 // ---------------------------------------------------------------- lists (programs, vendors, account codes, ...)
 
-app.http('admin-lists', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/lists', handler: secured(async (_req, user) => {
+app.http('admin-lists', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/lists', handler: secured(async (_req, user) => {
   admin(user);
   const lists = await db().from('lists').select('key, name').order('name');
   const items = await db().from('list_items').select('id, list_key, label, active, sort, owner_id').order('sort').order('label');
@@ -190,7 +190,7 @@ app.http('admin-lists', { methods: ['GET'], authLevel: 'anonymous', route: 'admi
   return { lists: lists.data.map(l => ({ ...l, items: items.data.filter(i => i.list_key === l.key) })) };
 }) });
 
-app.http('admin-list-item-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/lists/{key}/items', handler: secured(async (req, user) => {
+app.http('admin-list-item-create', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/lists/{key}/items', handler: secured(async (req, user) => {
   admin(user);
   const key = String(req.params.key ?? '');
   const list = await db().from('lists').select('key').eq('key', key).maybeSingle();
@@ -205,7 +205,7 @@ app.http('admin-list-item-create', { methods: ['POST'], authLevel: 'anonymous', 
 }) });
 
 // PATCH /api/admin/list-items/{id}: rename an item or switch it off. Switched-off items stay on old records but can no longer be picked.
-app.http('admin-list-item-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/list-items/{id}', handler: secured(async (req, user) => {
+app.http('admin-list-item-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/list-items/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = idParam(req.params.id);
   const b = await readJson<{ label?: string; active?: boolean; owner_id?: string | null }>(req);
@@ -228,7 +228,7 @@ app.http('admin-list-item-update', { methods: ['PATCH'], authLevel: 'anonymous',
 // ---------------------------------------------------------------- activity
 
 // GET /api/admin/activity?entity=<kind>&id=<id>: the most recent entries in the audit log, newest first.
-app.http('admin-activity', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/activity', handler: secured(async (req, user) => {
+app.http('admin-activity', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/activity', handler: secured(async (req, user) => {
   admin(user);
   let q = db().from('audit_log').select('id, action, entity, entity_id, detail, at, actor_id').order('at', { ascending: false }).limit(200);
   const entity = req.query.get('entity'), id = req.query.get('id');

@@ -12,7 +12,7 @@ const session = (s: any) => ({ access_token: s.access_token, refresh_token: s.re
 // ---------------------------------------------------------------- Admin: invites
 
 // GET /api/admin/invites: invites that have not been used yet.
-app.http('admin-invites', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/invites', handler: secured(async (_req, user) => {
+app.http('admin-invites', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/invites', handler: secured(async (_req, user) => {
   admin(user);
   const rows = await db().from('invites').select('id, email, created_at').is('accepted_at', null).order('created_at', { ascending: false });
   if (rows.error) throw rows.error;
@@ -20,7 +20,7 @@ app.http('admin-invites', { methods: ['GET'], authLevel: 'anonymous', route: 'ad
 }) });
 
 // POST /api/admin/invites: make an invite link for one outside person. The link is shown once, to the Admin, to send on.
-app.http('admin-invite-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/invites', handler: secured(async (req, user) => {
+app.http('admin-invite-create', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/invites', handler: secured(async (req, user) => {
   admin(user);
   const email = cleanEmail((await readJson<{ email?: string }>(req)).email);
   if (!email) throw new HttpError(400, 'Enter the person\'s email address.');
@@ -39,7 +39,7 @@ app.http('admin-invite-create', { methods: ['POST'], authLevel: 'anonymous', rou
 }) });
 
 // DELETE /api/admin/invites/{id}: cancel an invite that has not been used.
-app.http('admin-invite-cancel', { methods: ['DELETE'], authLevel: 'anonymous', route: 'admin/invites/{id}', handler: secured(async (req, user) => {
+app.http('admin-invite-cancel', { methods: ['DELETE'], authLevel: 'anonymous', route: 'manage/invites/{id}', handler: secured(async (req, user) => {
   admin(user);
   const id = req.params.id;
   if (!id || !UUID.test(id)) throw new HttpError(404, 'Not found.');

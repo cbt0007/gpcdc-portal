@@ -15,7 +15,7 @@ const text = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001
 const keyParam = (v: string | undefined) => { if (!v || !/^[a-z][a-z0-9_]{0,60}$/.test(v)) throw new HttpError(404, 'Not found.'); return v; };
 
 // GET /api/admin/processes
-app.http('admin-processes', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/processes', handler: secured(async (_req, user) => {
+app.http('admin-processes', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/processes', handler: secured(async (_req, user) => {
   admin(user);
   const procs = got(await db().from('processes').select('id, key, name, description, submit_min_role, active, workflow_id, form').order('name'));
   const steps = got(await db().from('workflow_steps').select('workflow_id, position, name, kind, approver, approver_role, approver_user, condition, on_reject, record_fields, action_key')
@@ -30,7 +30,7 @@ app.http('admin-processes', { methods: ['GET'], authLevel: 'anonymous', route: '
 }) });
 
 // PATCH /api/admin/processes/{key}: rename, describe, set who can send it, or switch it off.
-app.http('admin-process-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/processes/{key}', handler: secured(async (req, user) => {
+app.http('admin-process-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/processes/{key}', handler: secured(async (req, user) => {
   admin(user);
   const key = keyParam(req.params.key);
   const b = await readJson<{ name?: string; description?: string; submit_min_role?: string; active?: boolean }>(req);
@@ -47,7 +47,7 @@ app.http('admin-process-update', { methods: ['PATCH'], authLevel: 'anonymous', r
 }) });
 
 // PUT /api/admin/processes/{key}/steps: replace the approval steps. Requests already in progress keep the steps they were sent under.
-app.http('admin-process-steps', { methods: ['PUT'], authLevel: 'anonymous', route: 'admin/processes/{key}/steps', handler: secured(async (req, user) => {
+app.http('admin-process-steps', { methods: ['PUT'], authLevel: 'anonymous', route: 'manage/processes/{key}/steps', handler: secured(async (req, user) => {
   admin(user);
   const key = keyParam(req.params.key);
   const p = got(await db().from('processes').select('id, name, form, workflow_id').eq('key', key).maybeSingle());
@@ -71,7 +71,7 @@ app.http('admin-process-steps', { methods: ['PUT'], authLevel: 'anonymous', rout
 }) });
 
 // PUT /api/admin/processes/{key}/questions: replace the questions on a form. Requests already sent keep the questions they were sent with.
-app.http('admin-process-questions', { methods: ['PUT'], authLevel: 'anonymous', route: 'admin/processes/{key}/questions', handler: secured(async (req, user) => {
+app.http('admin-process-questions', { methods: ['PUT'], authLevel: 'anonymous', route: 'manage/processes/{key}/questions', handler: secured(async (req, user) => {
   admin(user);
   const key = keyParam(req.params.key);
   const p = got(await db().from('processes').select('id, form').eq('key', key).maybeSingle());
@@ -94,7 +94,7 @@ app.http('admin-process-questions', { methods: ['PUT'], authLevel: 'anonymous', 
 }) });
 
 // POST /api/admin/processes: a new form. It starts with one question and one approval step, ready to be built out.
-app.http('admin-process-create', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/processes', handler: secured(async (req, user) => {
+app.http('admin-process-create', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/processes', handler: secured(async (req, user) => {
   admin(user);
   const b = await readJson<{ name?: string; description?: string }>(req);
   const name = text(b.name, 80);
@@ -122,13 +122,13 @@ app.http('admin-process-create', { methods: ['POST'], authLevel: 'anonymous', ro
 const SETTINGS = 'org_name, short_name, tagline, color_primary, color_text, storage_warn_percent, pending_reminder_days, updated_at';
 
 // GET /api/admin/settings
-app.http('admin-settings', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/settings', handler: secured(async (_req, user) => {
+app.http('admin-settings', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/settings', handler: secured(async (_req, user) => {
   admin(user);
   return got(await db().from('org_settings').select(SETTINGS).single());
 }) });
 
 // PATCH /api/admin/settings: the organization's name, colors and two thresholds. Everything that makes this install "Greater Peace CDC" and not someone else.
-app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'admin/settings', handler: secured(async (req, user) => {
+app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/settings', handler: secured(async (req, user) => {
   admin(user);
   const c = cleanSettings(await readJson(req));
   if (!c.change) throw new HttpError(400, c.problem!);
@@ -142,7 +142,7 @@ app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', 
 // ---------------------------------------------------------------- BambooHR
 
 // GET /api/admin/bamboohr: is it connected, when did it last sync, and what is still unresolved.
-app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'admin/bamboohr', handler: secured(async (_req, user) => {
+app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/bamboohr', handler: secured(async (_req, user) => {
   admin(user);
   const last = got(await db().from('audit_log').select('at, detail').eq('action', 'bamboohr.sync').order('at', { ascending: false }).limit(1));
   const issues = got(await db().from('sync_issues').select('id, kind, detail, found_at, users(display_name)').is('resolved_at', null).order('found_at', { ascending: false }).limit(100));
@@ -150,7 +150,7 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'adm
 }) });
 
 // POST /api/admin/bamboohr/sync: bring title, department, location and manager across from BambooHR. Nobody is switched off by this.
-app.http('admin-bamboo-sync', { methods: ['POST'], authLevel: 'anonymous', route: 'admin/bamboohr/sync', handler: secured(async (_req, user, ctx) => {
+app.http('admin-bamboo-sync', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/sync', handler: secured(async (_req, user, ctx) => {
   admin(user);
   if (!bamboo.ready()) throw new HttpError(503, 'BambooHR has not been connected yet. The BambooHR key goes in the portal\'s settings in Azure.');
   let emps: bamboo.Employee[];
