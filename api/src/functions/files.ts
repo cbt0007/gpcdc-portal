@@ -121,6 +121,32 @@ app.http('uploads-cancel', { methods: ['DELETE'], authLevel: 'anonymous', route:
   return { ok: true };
 }) });
 
+// POST /api/documents/tags: add or remove tags on many documents at once. An Admin can tag anything they can see;
+// everyone else can tag the files they added themselves. Files a person may not change are skipped and counted.
+app.http('documents-tags', { methods: ['POST'], authLevel: 'anonymous', route: 'documents/tags', handler: secured(async (req, user) => {
+  const b = await readJson<{ ids?: unknown; add?: unknown; remove?: unknown }>(req);
+  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 500);
+  if (!ids.length || ids.some(i => !/^[0-9a-f-]{36}$/i.test(i))) throw new HttpError(400, 'Choose the files first.');
+  const add = cleanTags(b.add), remove = cleanTags(b.remove).map(t => t.toLowerCase());
+  if (!add.length && !remove.length) throw new HttpError(400, 'Type a tag first.');
+  const isAdmin = user.kind === 'staff' && user.role === 'admin';
+  const found = await db().from('documents').select('id, tags, uploaded_by').in('id', ids);
+  if (found.error) throw found.error;
+  let changed = 0, skipped = ids.length - found.data.length;
+  for (const d of found.data) {
+    const sees = await db().rpc('can_see_document', { p_user: user.id, p_doc: d.id });
+    if (sees.error) throw sees.error;
+    if (!sees.data || !(isAdmin || d.uploaded_by === user.id)) { skipped++; continue; }
+    const next = cleanTags([...(d.tags as string[]).filter(t => !remove.includes(t.toLowerCase())), ...add]);
+    if (next.join('\u0000') === (d.tags as string[]).join('\u0000')) continue;
+    const u = await db().from('documents').update({ tags: next }).eq('id', d.id);
+    if (u.error) throw u.error;
+    changed++;
+  }
+  if (changed) await db().from('audit_log').insert({ actor_id: user.id, action: 'document.tags', entity: 'document', entity_id: null, detail: { files: changed, added: add, removed: remove } });
+  return { changed, skipped };
+}) });
+
 // DELETE /api/documents/{id}: an Admin removes a document. The file goes to the storage account's recycle bin (Microsoft keeps it
 // there for about 93 days) and leaves the portal at once. A file that belongs to a request, or is still inside its keep-until
 // date, is refused: those are records.

@@ -7,6 +7,7 @@ import Profile from './pages/Profile';
 import Admin from './pages/Admin';
 import Requests from './pages/Requests';
 import { applyBrand } from './brand';
+import GlobalSearch from './GlobalSearch';
 
 type Tab = 'home' | 'documents' | 'requests' | 'profile' | 'admin';
 const TABS: { key: Tab; label: string; icon: string }[] = [
@@ -25,7 +26,7 @@ export default function App() {
   // Coming back from Google after connecting an account for the import.
   const [importResult] = useState(() => new URLSearchParams(location.search).get('import') ?? '');
   useEffect(() => { if (importResult) history.replaceState(null, '', '/'); }, []);
-  const [startRequest] = useState(() => new URLSearchParams(location.search).get('request') ?? '');   // from a notification
+  const [startRequest, setStartRequest] = useState(() => new URLSearchParams(location.search).get('request') ?? '');   // from a notification
   const [tab, setTab] = useState<Tab>(startRequest ? 'requests' : startCategory || importResult ? 'documents' : 'home');
   const [start, setStart] = useState('');   // a Home shortcut asking a page to open on a particular job
   const go = (target: string) => { const [page, job] = target.split(':'); if (!['requests', 'documents', 'profile'].includes(page)) return; setStart(job ?? ''); setTab(page as Tab); window.scrollTo(0, 0); };
@@ -57,16 +58,18 @@ export default function App() {
         <img src="/favicon.svg" alt="" width={36} height={36} />
         <div className="t"><b>{me.org.short_name}</b><span>{me.user.kind === 'outside' ? 'Portal' : 'Staff portal'}</span></div>
       </header>
-      <main><div className="page">
+      <main>
+        <GlobalSearch me={me} onRequest={id => { setStartRequest(id); setStart(''); setTab('requests'); window.scrollTo(0, 0); }} onPeople={() => { setStart(''); setTab('admin'); window.scrollTo(0, 0); }} />
+        <div className="page">
         {tab === 'home' && <Home me={me} go={go} />}
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} startUpload={start === 'upload'} canDelete={isAdmin} />}
-        {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} startNew={start === 'new'} />}
+        {tab === 'requests' && canRequest && <Requests key={startRequest} me={me} startId={startRequest} startNew={start === 'new'} />}
         {tab === 'profile' && <Profile me={me} onChange={() => api.me().then(setMe).catch(() => undefined)} />}
         {tab === 'admin' && isAdmin && <Admin me={me} onOrgChange={org => setMe(m => m && { ...m, org: { ...m.org, ...org } })} />}
       </div></main>
       <nav className="tabs" aria-label="Sections"><div>
         {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
-          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setStart(''); setTab(t.key); window.scrollTo(0, 0); }}>
+          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setStart(''); setStartRequest(''); setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>
         ))}

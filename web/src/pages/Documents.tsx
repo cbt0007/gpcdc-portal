@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import Import from './Import';
+import { Field, GroupHead, useFinder } from '../finder';
 import { api, ApiError, cancelUpload, Category, Doc, DocView, DuplicateError, openDocument, StoppedError, uploadFile } from '../api';
 
 type Job = { key: number; file: File; state: 'ready' | 'uploading' | 'done' | 'duplicate' | 'failed'; progress: number; message?: string; tags: string; uploadId?: string };
 const tagList = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
+const DOC_FIELDS: Field<Doc>[] = [
+  { key: 'name', label: 'Name', get: d => d.name },
+  { key: 'category_name', label: 'Category', aliases: ['category', 'cat'], get: d => d.category_name, filter: true, group: true },
+  { key: 'tags', label: 'Tag', aliases: ['tag'], get: d => d.tags, filter: true, group: true, sort: false },
+  { key: 'type', label: 'File type', aliases: ['type', 'ext'], get: d => (/\.([A-Za-z0-9]{1,6})$/.exec(d.name)?.[1] ?? '').toLowerCase() || null, filter: true, group: true },
+  { key: 'uploaded_by_name', label: 'Added by', aliases: ['by'], get: d => d.uploaded_by_name, filter: true, group: true },
+  { key: 'created_at', label: 'Added', kind: 'date', get: d => d.created_at, filter: true, group: true },
+  { key: 'size_bytes', label: 'Size', kind: 'number', aliases: ['size'], get: d => d.size_bytes },
+];
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
 type SortKey = 'created_at' | 'name' | 'category_name' | 'size_bytes' | 'uploaded_by_name';
@@ -38,11 +48,31 @@ export default function Documents({ startCategory = '', importResult = '', start
   // A view counts as "on" while the screen still matches it. Change anything and it is just a starting point.
   const activeView = views.find(v => v.definition.category === cat && v.definition.q === q.trim() && v.definition.sort === sort.key && v.definition.dir === sort.dir);
   const sortBy = (key: SortKey) => setSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'created_at' || key === 'size_bytes' ? 'desc' : 'asc' });
-  const sorted = docs && [...docs].sort((a, b) => {
-    const x = a[sort.key], y = b[sort.key];
-    const n = x == null ? (y == null ? 0 : 1) : y == null ? -1 : typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y), 'en', { sensitivity: 'base', numeric: true });
-    return x == null || y == null ? n : sort.dir === 'asc' ? n : -n;   // blanks always go last
-  });
+  const finder = useFinder(docs, DOC_FIELDS, { id: 'docs', text: q, onText: setQ, sort, onSort: x => setSort({ key: x.key as SortKey, dir: x.dir }), placeholder: 'Search name, tag, category, person…' });
+  const sorted = finder.shown;
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [tagText, setTagText] = useState('');
+  const [bulkNote, setBulkNote] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkSure, setBulkSure] = useState(false);
+  const tick = (id: string, on: boolean) => setPicked(p => { const n = new Set(p); on ? n.add(id) : n.delete(id); return n; });
+  const shownIds = sorted?.map(d => d.id) ?? [];
+  const allPicked = shownIds.length > 0 && shownIds.every(i => picked.has(i));
+  const bulkTagList = () => tagText.split(',').map(t => t.trim()).filter(Boolean);
+  async function bulkTags(mode: 'add' | 'remove') {
+    setBulkBusy(true); setBulkNote(''); setError('');
+    try { const r = await api.tagDocuments([...picked], mode === 'add' ? bulkTagList() : [], mode === 'remove' ? bulkTagList() : []);
+      setBulkNote(`${r.changed} ${r.changed === 1 ? 'file' : 'files'} changed${r.skipped ? `, ${r.skipped} skipped (only an Admin or the person who added a file can tag it)` : ''}.`); setTagText(''); await loadDocs(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : 'The tags did not save. Try again.'); }
+    setBulkBusy(false);
+  }
+  async function bulkDelete() {
+    setBulkBusy(true); setBulkNote(''); setError('');
+    let gone = 0; const kept: string[] = [];
+    for (const id of picked) { try { await api.deleteDocument(id); gone++; } catch (e) { kept.push(e instanceof ApiError ? e.message : 'could not be deleted'); } }
+    setBulkNote(`${gone} deleted${kept.length ? `, ${kept.length} kept: ${[...new Set(kept)].join(' ')}` : ''}.`);
+    setPicked(new Set()); setBulkSure(false); await loadDocs(); loadCats(); setBulkBusy(false);
+  }
   async function saveView() {
     setViewNote('');
     try { const r = await api.saveView(viewName, { category: cat, q: q.trim(), sort: sort.key, dir: sort.dir }); setNaming(false); setViewName(''); await loadViews(); setViewNote(r.replaced ? 'View updated.' : 'View saved.'); }
@@ -51,11 +81,11 @@ export default function Documents({ startCategory = '', importResult = '', start
 
   const uploadable = cats.filter(c => c.can_upload);
   const loadCats = () => api.categories().then(r => setCats(r.categories)).catch(e => setError(e instanceof ApiError ? e.message : 'Categories could not be loaded.'));
-  const loadDocs = () => api.documents(cat || undefined, q.trim() || undefined).then(r => { setDocs(r.documents); setError(''); })
+  const loadDocs = () => api.documents(cat || undefined).then(r => { setDocs(r.documents); setError(''); })
     .catch(e => setError(e instanceof ApiError ? e.message : 'Documents could not be loaded.'));
 
   useEffect(() => { loadCats(); }, []);
-  useEffect(() => { const t = setTimeout(loadDocs, 250); return () => clearTimeout(t); }, [cat, q]);
+  useEffect(() => { setPicked(new Set()); loadDocs(); }, [cat]);
 
   const patch = (key: number, change: Partial<Job>) => setJobs(js => js.map(j => j.key === key ? { ...j, ...change } : j));
 
@@ -178,10 +208,7 @@ export default function Documents({ startCategory = '', importResult = '', start
         </div>
       )}
 
-      <div className="form bare">
-        <label htmlFor="d-q">Search</label>
-        <input id="d-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name, tag or category" />
-      </div>
+      {finder.bar}
       <div className="chips">
         <button className={`chip ${cat === '' ? 'on' : ''}`} onClick={() => setCat('')}>All</button>
         {cats.map(c => <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.name} ({c.document_count})</button>)}
@@ -199,28 +226,38 @@ export default function Documents({ startCategory = '', importResult = '', start
         <div className="btns"><button className="btn" onClick={saveView}>Save view</button><button className="btn alt" onClick={() => setNaming(false)}>Cancel</button></div>
       </div>}
       {viewNote && <p className="note" role="status">{viewNote}</p>}
-      <div className="form bare sortpick">
-        <label htmlFor="d-sort">Sort by</label>
-        <select id="d-sort" value={`${sort.key}:${sort.dir}`} onChange={e => { const [key, dir] = e.target.value.split(':'); setSort({ key: key as SortKey, dir: dir as 'asc' | 'desc' }); }}>
-          <option value="created_at:desc">Newest first</option><option value="created_at:asc">Oldest first</option><option value="name:asc">Name, A to Z</option><option value="name:desc">Name, Z to A</option>
-          <option value="category_name:asc">Category</option><option value="size_bytes:desc">Largest first</option><option value="size_bytes:asc">Smallest first</option><option value="uploaded_by_name:asc">Added by</option>
-          {!['created_at:desc', 'created_at:asc', 'name:asc', 'name:desc', 'category_name:asc', 'size_bytes:desc', 'size_bytes:asc', 'uploaded_by_name:asc'].includes(`${sort.key}:${sort.dir}`) && <option value={`${sort.key}:${sort.dir}`}>{COLUMNS.find(c => c.key === sort.key)?.label}, reversed</option>}
-        </select>
-      </div>
       {error && <p className="err" role="alert">{error}</p>}
       {docs === null && !error && <p className="note">Loading…</p>}
-      {docs?.length === 0 && <div className="card note">{q.trim() || cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
+      {docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
+      {docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">Nothing matches. Change the search or the filters, or choose Clear.</div>}
+      {bulkNote && <p className="note" role="status">{bulkNote}</p>}
+      {picked.size > 0 && <div className="card bulk">
+        <b>{picked.size} selected</b>
+        <div className="finder-top">
+          <label className="sr" htmlFor="bulk-tag">Tags, separated by commas</label>
+          <input id="bulk-tag" value={tagText} onChange={e => setTagText(e.target.value)} placeholder="Tags, separated by commas" />
+          <button className="btn sm" disabled={bulkBusy || !bulkTagList().length} onClick={() => bulkTags('add')}>Add tags</button>
+          <button className="btn sm alt" disabled={bulkBusy || !bulkTagList().length} onClick={() => bulkTags('remove')}>Remove tags</button>
+          {canDelete && (bulkSure
+            ? <><button className="btn sm" disabled={bulkBusy} onClick={bulkDelete}>{bulkBusy ? 'Deleting…' : `Yes, delete ${picked.size}`}</button><button className="btn sm alt" disabled={bulkBusy} onClick={() => setBulkSure(false)}>Cancel</button></>
+            : <button className="btn sm alt" disabled={bulkBusy} onClick={() => setBulkSure(true)}>Delete selected</button>)}
+          <button className="link" onClick={() => { setPicked(new Set()); setBulkSure(false); }}>Clear selection</button>
+        </div>
+      </div>}
       {sorted && sorted.length > 0 && <table className="docs">
         <caption className="note">{sorted.length === 500 ? 'Showing the first 500. Narrow it with a search or a category.' : `${sorted.length} ${sorted.length === 1 ? 'document' : 'documents'}`}</caption>
         <thead><tr>
+          <th scope="col" className="selh"><input type="checkbox" aria-label="Select all shown" checked={allPicked} onChange={e => setPicked(e.target.checked ? new Set(shownIds) : new Set())} /></th>
           {COLUMNS.slice(0, 2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
           <th scope="col">Tags</th>
           {COLUMNS.slice(2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
           <th scope="col"><span className="sr">Open</span></th>
         </tr></thead>
         <tbody>
-          {sorted.map(d => (
-            <tr key={d.id}>
+          {finder.groups!.flatMap(g => [finder.grouped ? <tr key={`g-${g.name}`} className="grp"><th colSpan={8}><GroupHead name={g.name} count={g.items.length} open={finder.isOpen(g.name)} onToggle={() => finder.toggle(g.name)} /></th></tr> : null,
+            ...(finder.isOpen(g.name) ? g.items : []).map(d => (
+            <tr key={`${g.name}-${d.id}`}>
+              <td className="sel"><input type="checkbox" aria-label={`Select ${d.name}`} checked={picked.has(d.id)} onChange={e => tick(d.id, e.target.checked)} /></td>
               <th scope="row" className="n">{d.name}{d.expires_on && <> <span className="pill warn">Expires {d.expires_on}</span></>}</th>
               <td className="meta">{d.category_name}</td>
               <td className="tags"><div className="chips">{d.tags.map(t => <button key={t} className="chip" onClick={() => setQ(t)} aria-label={`Show documents tagged ${t}`}>{t}</button>)}</div></td>
@@ -238,7 +275,7 @@ export default function Documents({ startCategory = '', importResult = '', start
                   : <button className="btn sm alt" onClick={() => setSure(d.id)} aria-label={`Delete ${d.name}`}>Delete</button>)}
               </div></td>
             </tr>
-          ))}
+          ))])}
         </tbody>
       </table>}
     </>

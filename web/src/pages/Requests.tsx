@@ -1,6 +1,18 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import { Field, GroupHead, useFinder } from '../finder';
 import { api, ApiError, FormField, FormProblems, Me, openDocument, Process, RequestDetail, RequestRow, uploadFile } from '../api';
 
+const STATUS_NAME: Record<string, string> = { in_progress: 'In progress', complete: 'Complete', rejected: 'Rejected', cancelled: 'Cancelled', draft: 'Draft' };
+const REQ_FIELDS: Field<RequestRow>[] = [
+  { key: 'label', label: 'Number', get: r => r.label },
+  { key: 'process_name', label: 'Form', aliases: ['form'], get: r => r.process_name, filter: true, group: true },
+  { key: 'status', label: 'Status', get: r => STATUS_NAME[r.status] ?? r.status, filter: true, group: true },
+  { key: 'submitted_by_name', label: 'Sent by', aliases: ['by', 'from'], get: r => r.submitted_by_name, filter: true, group: true },
+  { key: 'waiting_on', label: 'Waiting on', aliases: ['waiting', 'on'], get: r => r.waiting_on, filter: true, group: true },
+  { key: 'summary', label: 'Summary', get: r => r.summary, sort: false },
+  { key: 'submitted_at', label: 'Sent', kind: 'date', get: r => r.submitted_at, filter: true, group: true },
+  { key: 'total', label: 'Amount', kind: 'number', aliases: ['amount', 'total'], get: r => r.total },
+];
 const money = (n: number | null | undefined) => n == null ? '' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const daysSince = (iso: string | null) => iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000) : 0;
@@ -30,6 +42,7 @@ export default function Requests({ me, startId = '', startNew = false }: { me: M
   useEffect(() => { setRows(null); load(box); }, [box]);
   useEffect(() => { if (!staff) { setProcesses([]); return; } api.processes().then(r => { setProcesses(r.processes); setProfile(r.profile); }).catch(() => setProcesses([])); }, []);
 
+  const finder = useFinder(rows, REQ_FIELDS, { id: 'req', defaultSort: { key: 'submitted_at', dir: 'desc' }, placeholder: 'Search number, form, person, summary…' });
   if (openId) return <Detail id={openId} onBack={() => { setOpenId(''); load(); }} />;
   if (filling) return <Fill process={filling} profile={profile} onCancel={() => setFilling(null)}
     onSent={r => { setFilling(null); setPicking(false); setBox('mine'); load('mine');
@@ -57,8 +70,12 @@ export default function Requests({ me, startId = '', startNew = false }: { me: M
       {error && <p className="err" role="alert">{error}</p>}
       {rows === null && !error && <p className="note">Loading…</p>}
       {rows?.length === 0 && <div className="card note">{box === 'waiting' ? 'Nothing is waiting on you.' : box === 'mine' ? 'You have not sent any requests yet.' : 'Nothing is open.'}</div>}
-      <div className="list">
-        {rows?.map(r => {
+      {rows !== null && rows.length > 0 && finder.bar}
+      {rows !== null && rows.length > 0 && finder.count === 0 && <div className="card note">Nothing matches. Change the search or the filters, or choose Clear.</div>}
+      {finder.groups?.map(g => <Fragment key={g.name}>
+      {finder.grouped && <GroupHead name={g.name} count={g.items.length} open={finder.isOpen(g.name)} onToggle={() => finder.toggle(g.name)} />}
+      {finder.isOpen(g.name) && <div className="list">
+        {g.items.map(r => {
           const late = r.status === 'in_progress' ? daysSince(r.waiting_since) : 0;
           return (
             <button key={r.id} className="row pick" onClick={() => setOpenId(r.id)} aria-label={`Open ${r.label}`}>
@@ -73,7 +90,8 @@ export default function Requests({ me, startId = '', startNew = false }: { me: M
             </button>
           );
         })}
-      </div>
+      </div>}
+      </Fragment>)}
     </>
   );
 }

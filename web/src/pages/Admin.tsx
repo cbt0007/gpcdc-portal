@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, OrgSettings, Permission, Role, Shortcut, StepDef } from '../api';
 import PersonEditor from './PersonEditor';
+import { Field, GroupHead, useFinder } from '../finder';
+import { Fragment } from 'react';
 import { applyBrand } from '../brand';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
@@ -51,18 +53,33 @@ function People({ me }: { me: Me }) {
   const load = () => Promise.all([api.admin.users(), api.admin.permissions()]).then(([u, p]) => { setUsers(u.users); setPerms(p.permissions); }).catch(e => setError(msg(e, 'People could not be loaded.')));
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); }, []);
-  const shown = users?.filter(u => !q.trim() || `${u.display_name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const fields: Field<AdminUser>[] = [
+    { key: 'display_name', label: 'Name', get: u => u.display_name },
+    { key: 'email', label: 'Email', get: u => u.email },
+    { key: 'title', label: 'Title', get: u => u.title, filter: true, group: true },
+    { key: 'department', label: 'Department', aliases: ['dept'], get: u => u.department, filter: true, group: true },
+    { key: 'location', label: 'Location', get: u => u.location, filter: true, group: true },
+    { key: 'role', label: 'Role', get: u => u.kind === 'outside' ? 'Outside account' : ROLE[u.role], filter: true, group: true },
+    { key: 'manager', label: 'Reports to', aliases: ['manager', 'boss'], get: u => users?.find(x => x.id === u.manager_id)?.display_name ?? null, filter: true, group: true },
+    { key: 'state', label: 'Account', get: u => u.active ? 'On' : 'Switched off', filter: true, group: true },
+    { key: 'permissions', label: 'Add-on', aliases: ['addon', 'perm'], get: u => u.permissions.map(k => perms.find(p => p.key === k)?.name ?? k), filter: true, group: true, sort: false },
+    { key: 'last_sign_in', label: 'Last signed in', kind: 'date', get: u => u.last_sign_in },
+  ];
+  const finder = useFinder(users, fields, { id: 'people', text: q, onText: setQ, placeholder: 'Search name, email, title, department…' });
+  const shown = finder.shown;
 
   return (
     <>
       <p className="note">People appear here after their first sign-in, or when an Admin connects them under BambooHR. Everyone starts as a Viewer. Choose Change to edit anyone's profile, your own included: the change is written to BambooHR, the portal and Microsoft together.</p>
       <Invites onChange={load} />
-      <div className="form bare"><label htmlFor="a-q">Find a person</label><input id="a-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or email" /></div>
+      {finder.bar}
       {error && <p className="err" role="alert">{error}</p>}
       {users === null && !error && <p className="note">Loading…</p>}
       {shown?.length === 0 && <div className="card note">{users?.length ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</div>}
-      <div className="list">
-        {shown?.map(u => (
+      {finder.groups?.map(g => <Fragment key={g.name}>
+      {finder.grouped && <GroupHead name={g.name} count={g.items.length} open={finder.isOpen(g.name)} onToggle={() => finder.toggle(g.name)} />}
+      {finder.isOpen(g.name) && <div className="list">
+        {g.items.map(u => (
           <div key={u.id} className="row">
             <div className="m">
               <b>{u.display_name}{u.id === me.user.id ? ' (you)' : ''}</b>
@@ -95,7 +112,8 @@ function People({ me }: { me: Me }) {
             </div>
           </div>
         ))}
-      </div>
+      </div>}
+      </Fragment>)}
     </>
   );
 }
