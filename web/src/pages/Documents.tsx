@@ -351,7 +351,7 @@ export default function Documents({ startCategory = '', importResult = '', start
       {error && <p className="err" role="alert">{error}</p>}
       {docs === null && !error && <p className="note">Loading…</p>}
       {!atRoot && docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
-      {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
+      {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && !(explorer && browsing && here.length > 0) && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
       {ask && <div className="card bulk" role="alertdialog" aria-label="Confirm move">
         <b>Move {[ask.files.length ? `${ask.files.length} ${ask.files.length === 1 ? 'file' : 'files'}` : '', ask.folders.length ? `${ask.folders.length} ${ask.folders.length === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} to {[cats.find(x => x.id === ask.c)?.name, pathOf(ask.f)].filter(Boolean).join(' / ')}?</b>
         <p className="note">That is a different category, so the people who can see these files will change to whoever can see that category.</p>
