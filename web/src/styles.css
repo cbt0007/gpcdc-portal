@@ -382,3 +382,36 @@ body::after{background:
 }
 @media (prefers-reduced-motion:reduce){ body::before,body::after{animation:none} }
 @media (prefers-reduced-transparency:reduce){ body::before,body::after{display:none} }
+
+/* ---- Home shortcut cards: a colored icon, a name, one line about it, and an arrow. Each card has its own hue. ---- */
+.shortcuts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0}
+.tile{--a:#b0308f;--b:#5b1a8a;all:unset;box-sizing:border-box;cursor:pointer;position:relative;overflow:hidden;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"ico cnt" "tx tx";gap:12px 8px;align-items:start;
+  padding:14px;border-radius:18px;min-height:118px;color:var(--navy);font-weight:400;
+  background:linear-gradient(160deg,rgba(255,255,255,.86),rgba(255,255,255,.56));-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+  box-shadow:0 1px 2px rgba(11,18,51,.05),0 10px 26px rgba(11,18,51,.09),inset 0 1px 0 #fff,inset 0 0 0 1px var(--edge);
+  transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
+.tile:nth-child(5n+2){--a:#3f7bff;--b:#2a3fb8}
+.tile:nth-child(5n+3){--a:#12b5a6;--b:#0b7a8c}
+.tile:nth-child(5n+4){--a:#ff9a3d;--b:#e0562b}
+.tile:nth-child(5n+5){--a:#8a5cff;--b:#5a2fd0}
+/* a wash of the card's own color in the corner */
+.tile::before{content:'';position:absolute;right:-46px;top:-46px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,var(--a),transparent 68%);opacity:.2;transition:opacity .2s,transform .3s;pointer-events:none}
+.tile::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--a),var(--b));transform:scaleX(0);transform-origin:left;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.tile:hover{transform:translateY(-4px);background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(255,255,255,.7));
+  box-shadow:0 2px 4px rgba(11,18,51,.06),0 18px 36px color-mix(in srgb,var(--a) 30%,transparent),inset 0 1px 0 #fff,inset 0 0 0 1px color-mix(in srgb,var(--a) 30%,transparent)}
+.tile:hover::before{opacity:.34;transform:scale(1.15)}
+.tile:hover::after{transform:scaleX(1)}
+.tile:active{transform:translateY(-1px)}
+.tile:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.tile .ico{grid-area:ico;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#fff;background:linear-gradient(140deg,var(--a),var(--b));
+  box-shadow:0 8px 18px color-mix(in srgb,var(--a) 42%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
+.tile .ico svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile .tx{grid-area:tx;display:flex;flex-direction:column;gap:2px;align-self:end;padding-right:18px;margin:0}
+.tile .tx b{font-size:15px;letter-spacing:-.01em;line-height:1.2}
+.tile .tx small{font-size:12px;color:var(--muted);line-height:1.3}
+.tile span:last-child{margin-top:0}
+.tile .count{grid-area:cnt;justify-self:end;min-width:24px;height:24px;padding:0 7px;border-radius:999px;display:grid;place-items:center;font-size:12.5px;font-weight:700;color:#fff;background:linear-gradient(140deg,#ff5d6c,#d81e5b);box-shadow:0 4px 12px rgba(216,30,91,.4)}
+.tile .go{position:absolute;right:12px;bottom:14px;width:16px;height:16px;fill:none;stroke:var(--b);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;opacity:.45;transition:transform .2s,opacity .2s}
+.tile:hover .go{transform:translateX(4px);opacity:1}
+.hero{padding-bottom:20px}
+@media (min-width:960px){ .shortcuts{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px} .tile{min-height:128px;padding:16px} }

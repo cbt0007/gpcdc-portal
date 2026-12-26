@@ -13,10 +13,13 @@ const ICONS: Record<string, string> = {
   profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
   link: 'M14 5h5v5M19 5l-8 8M11 7H6a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5',
 };
+const ABOUT: Record<string, string> = { 'requests:new': 'Expense, payment, timesheet and more', requests: 'Approve or follow up', 'documents:upload': 'Add files and tag them', documents: 'Search by name, tag or category', profile: 'Your details and notifications' };
+const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const Icon = ({ target }: { target: string }) => <span className="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[target] ?? ICONS.link} /></svg></span>;
 
 export default function Home({ me, go }: { me: Me; go: (target: string) => void }) {
   const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
+  const [waiting, setWaiting] = useState(0);
   const [items, setItems] = useState<Announcement[] | null>(null);
   const [canPost, setCanPost] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +29,7 @@ export default function Home({ me, go }: { me: Me; go: (target: string) => void 
 
   const load = () => api.announcements().then(r => { setItems(r.announcements); setCanPost(r.can_post); setError(''); })
     .catch(e => setError(e instanceof ApiError ? e.message : 'Announcements could not be loaded.'));
-  useEffect(() => { load(); loadNotices(); api.shortcuts().then(r => setShortcuts(r.shortcuts)).catch(() => undefined); }, []);
+  useEffect(() => { load(); loadNotices(); api.shortcuts().then(r => setShortcuts(r.shortcuts)).catch(() => undefined); api.requests('waiting').then(r => setWaiting(r.waiting_on_me)).catch(() => undefined); }, []);
 
   const ack = async (id: string) => {
     try { await api.acknowledge(id); setItems(list => list!.map(a => a.id === id ? { ...a, acknowledged: true } : a)); }
@@ -40,12 +43,20 @@ export default function Home({ me, go }: { me: Me; go: (target: string) => void 
         <p className="hero-date">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         <h1>{greeting()}, {me.user.display_name.split(' ')[0]}</h1>
         <p className="hero-sub">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
-        {shortcuts.length > 0 && <nav className="shortcuts" aria-label="Shortcuts">
-          {shortcuts.map(s => s.kind === 'link'
-            ? <a key={s.id} className="tile" href={s.target} target="_blank" rel="noopener noreferrer"><Icon target="link" /><span>{s.label}</span></a>
-            : <button key={s.id} type="button" className="tile" onClick={() => go(s.target)}><Icon target={s.target} /><span>{s.label}</span></button>)}
-        </nav>}
       </section>
+      {shortcuts.length > 0 && <nav className="shortcuts" aria-label="Shortcuts">
+        {shortcuts.map(s => {
+          const inner = <>
+            <Icon target={s.kind === 'link' ? 'link' : s.target} />
+            <span className="tx"><b>{s.label}</b><small>{s.kind === 'link' ? host(s.target) : ABOUT[s.target] ?? ''}</small></span>
+            {s.target === 'requests' && waiting > 0 && <span className="count" aria-label={`${waiting} waiting`}>{waiting}</span>}
+            <svg className="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </>;
+          return s.kind === 'link'
+            ? <a key={s.id} className="tile" href={s.target} target="_blank" rel="noopener noreferrer">{inner}</a>
+            : <button key={s.id} type="button" className="tile" onClick={() => go(s.target)}>{inner}</button>;
+        })}
+      </nav>}
       <div className={`cols ${notices.length ? 'two' : ''}`}>
         <section className="h-main">
       <h2>Announcements</h2>
