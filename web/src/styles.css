@@ -483,3 +483,24 @@ body::after{background:
   .docs.compact tr:hover td.go .chips,.docs.compact tr:focus-within td.go .chips{opacity:1}
   .docs td.num{text-align:right;white-space:nowrap}
 }
+/* ---- Photos, and the person's name as the way to their profile ---- */
+.avatar{border-radius:50%;flex:none;object-fit:cover;display:inline-grid;place-items:center;font-weight:700;color:#fff;background:var(--grad);box-shadow:0 0 0 2px rgba(255,255,255,.7),0 2px 8px rgba(11,18,51,.2);letter-spacing:.02em}
+.bar{display:flex;align-items:center}
+.me-btn{all:unset;cursor:pointer;margin-left:auto;border-radius:50%;line-height:0}
+.me-btn:focus-visible,.me-btn.on{outline:2px solid #fff;outline-offset:2px}
+.me-card{flex-direction:row;align-items:center;gap:16px}
+.me-t{display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-width:0}
+.me-t b{font-size:18px}
+.me-t>span{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.me-t label.btn{cursor:pointer;margin-top:4px}
+@media (min-width:960px){
+  .me-btn{display:none}
+  .tabs button.who,.tabs .who{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:row;align-items:center;gap:10px;margin-top:auto;padding:10px;border-radius:12px;color:#fff;border-top:0;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);transition:background .15s;margin-right:0}
+  .tabs button.who:hover{background:rgba(255,255,255,.18)}
+  .tabs button.who.on{background:rgba(255,255,255,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 6px 16px rgba(11,18,51,.22)}
+  .tabs button.who::before{content:none}
+  .tabs button.who:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .who-t{display:flex;flex-direction:column;min-width:0;gap:1px}
+  .who-t b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .who-t span,.tabs .who .who-t span{font-size:11px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

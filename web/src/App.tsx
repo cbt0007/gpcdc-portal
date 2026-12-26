@@ -8,6 +8,7 @@ import Admin from './pages/Admin';
 import Requests from './pages/Requests';
 import { applyBrand } from './brand';
 import GlobalSearch from './GlobalSearch';
+import Avatar from './Avatar';
 
 type Tab = 'home' | 'documents' | 'requests' | 'profile' | 'admin';
 const TABS: { key: Tab; label: string; icon: string }[] = [
@@ -30,6 +31,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(startRequest ? 'requests' : startCategory || importResult ? 'documents' : 'home');
   const [start, setStart] = useState('');   // a Home shortcut asking a page to open on a particular job
   const go = (target: string) => { const [page, job] = target.split(':'); if (!['requests', 'documents', 'profile'].includes(page)) return; setStart(job ?? ''); setTab(page as Tab); window.scrollTo(0, 0); };
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const openProfile = () => { setStart(''); setStartRequest(''); setTab('profile'); window.scrollTo(0, 0); };
   const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
@@ -57,6 +60,7 @@ export default function App() {
       <header className="bar">
         <img src="/favicon.svg" alt="" width={36} height={36} />
         <div className="t"><b>{me.org.short_name}</b><span>{me.user.kind === 'outside' ? 'Portal' : 'Staff portal'}</span></div>
+        <button type="button" className={`me-btn ${tab === 'profile' ? 'on' : ''}`} aria-label="My profile" aria-current={tab === 'profile' ? 'page' : undefined} onClick={openProfile}><Avatar id={me.user.id} name={me.user.display_name} size={32} version={photoVersion} /></button>
       </header>
       <main>
         <GlobalSearch me={me} onRequest={id => { setStartRequest(id); setStart(''); setTab('requests'); window.scrollTo(0, 0); }} onPeople={() => { setStart(''); setTab('admin'); window.scrollTo(0, 0); }} />
@@ -64,18 +68,21 @@ export default function App() {
         {tab === 'home' && <Home me={me} go={go} />}
         {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} startUpload={start === 'upload'} canDelete={isAdmin} />}
         {tab === 'requests' && canRequest && <Requests key={startRequest} me={me} startId={startRequest} startNew={start === 'new'} />}
-        {tab === 'profile' && <Profile me={me} onChange={() => api.me().then(setMe).catch(() => undefined)} />}
+        {tab === 'profile' && <Profile me={me} onChange={() => api.me().then(setMe).catch(() => undefined)} photoVersion={photoVersion} onPhoto={() => setPhotoVersion(v => v + 1)} />}
         {tab === 'admin' && isAdmin && <Admin me={me} onOrgChange={org => setMe(m => m && { ...m, org: { ...m.org, ...org } })} />}
       </div></main>
       <nav className="tabs" aria-label="Sections"><div>
-        {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
+        {TABS.filter(t => t.key !== 'profile' && (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
           <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setStart(''); setStartRequest(''); setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>
         ))}
       </div>
         {/* Shown on a wide screen only, at the foot of the side menu. */}
-        <p className="who"><b>{me.user.display_name}</b><span>{me.user.email}</span></p>
+        <button type="button" className={`who ${tab === 'profile' ? 'on' : ''}`} aria-current={tab === 'profile' ? 'page' : undefined} title="My profile" onClick={openProfile}>
+          <Avatar id={me.user.id} name={me.user.display_name} size={36} version={photoVersion} />
+          <span className="who-t"><b>{me.user.display_name}</b><span>{me.user.email}</span></span>
+        </button>
       </nav>
     </div>
   );

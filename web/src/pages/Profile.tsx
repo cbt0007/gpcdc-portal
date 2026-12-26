@@ -1,13 +1,33 @@
 import { useEffect, useState } from 'react';
 import { AdminUser, api, Me } from '../api';
 import PersonEditor from './PersonEditor';
+import Avatar, { forgetPhoto } from '../Avatar';
+import { authHeaders } from '../auth';
 import { PushState, pushState, turnPushOff, turnPushOn } from '../push';
 import { signOut } from '../auth';
 
 const ROLE: Record<string, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
 
-export default function Profile({ me, onChange }: { me: Me; onChange?: () => void }) {
+export default function Profile({ me, onChange, photoVersion = 0, onPhoto }: { me: Me; onChange?: () => void; photoVersion?: number; onPhoto?: () => void }) {
   const u = me.user;
+  const [photoNote, setPhotoNote] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  async function newPhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true); setPhotoNote('');
+    try {
+      // Shrink to a square of 648 at most, which is what Microsoft keeps, so a phone photo is never too large.
+      const img = await createImageBitmap(file);
+      const side = Math.min(img.width, img.height), out = Math.min(648, side);
+      const c = document.createElement('canvas'); c.width = c.height = out;
+      c.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+      const blob: Blob = await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('no picture')), 'image/jpeg', 0.9));
+      const r = await fetch(`/api/people/${u.id}/photo`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', ...(await authHeaders()) }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'The photo did not save. Try again.');
+      forgetPhoto(u.id); onPhoto?.(); setPhotoNote('Photo saved. Outlook and Teams can take a day to show it.');
+    } catch (e) { setPhotoNote(e instanceof Error && e.message !== 'no picture' ? e.message : 'That picture could not be read. Use a JPG or PNG.'); }
+    setPhotoBusy(false);
+  }
   const isAdmin = u.kind === 'staff' && u.role === 'admin';
   const [people, setPeople] = useState<AdminUser[] | null>(null);
   const [editing, setEditing] = useState(false);
@@ -17,6 +37,16 @@ export default function Profile({ me, onChange }: { me: Me; onChange?: () => voi
   return (
     <>
       <h1>My profile</h1>
+      <div className="card me-card">
+        <Avatar id={u.id} name={u.display_name} size={84} version={photoVersion} />
+        <div className="me-t">
+          <b>{u.display_name}</b>
+          <span>{[u.kind === 'staff' ? u.title : null, u.email].filter(Boolean).join(' · ')}</span>
+          {u.kind === 'staff' && <label className={`btn sm alt ${photoBusy ? 'busy' : ''}`}>{photoBusy ? 'Saving…' : 'Change photo'}
+            <input type="file" accept="image/jpeg,image/png" className="sr" disabled={photoBusy} onChange={e => { newPhoto(e.target.files?.[0]); e.target.value = ''; }} /></label>}
+          {photoNote && <span className="note" role="status">{photoNote}</span>}
+        </div>
+      </div>
       {u.kind === 'outside' ? <div className="card">
         <h2 className="first">Your account</h2>
         <dl className="kv"><dt>Name</dt><dd>{u.display_name}</dd><dt>Email</dt><dd>{u.email}</dd><dt>Access</dt><dd>{u.permissions.length ? u.permissions.map(p => p.replace(/_/g, ' ')).join(', ') : 'Nothing switched on yet'}</dd></dl>

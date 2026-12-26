@@ -214,3 +214,15 @@ export async function passwordChangedAt(oid: string): Promise<string | null> {
   const u: any = await (await call(`${GRAPH}/users/${oid}?$select=lastPasswordChangeDateTime`)).json();
   return u?.lastPasswordChangeDateTime ? String(u.lastPasswordChangeDateTime) : null;
 }
+
+/** The person's Microsoft profile photo as a JPEG, or null if they have none. */
+export async function photo(oid: string): Promise<Uint8Array | null> {
+  const res = await call(`${GRAPH}/users/${oid}/photos/240x240/$value`);
+  return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+}
+
+/** Sets the person's Microsoft profile photo, so Outlook, Teams and the portal all show the same one. */
+export async function setPhoto(oid: string, bytes: Uint8Array, type: 'image/jpeg' | 'image/png'): Promise<void> {
+  const res = await call(`${GRAPH}/users/${oid}/photo/$value`, { method: 'PUT', headers: { 'Content-Type': type }, body: bytes as any });
+  if (!res.ok) throw new GraphError(res.status, 'photo', 'Microsoft did not take the photo.');
+}
