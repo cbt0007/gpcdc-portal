@@ -195,3 +195,107 @@ dl.line{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .org-name:focus-visible{outline:2px solid var(--plum);outline-offset:2px;border-radius:8px}
 .org-name small{color:var(--muted);font-size:12px}
 .org-box .form{padding:0 10px 10px}
+
+/* ================= Glass look, compact =================
+   Frosted panels over a soft tinted backdrop, tighter spacing everywhere. Colors still come from
+   the organization's settings (--plum, --navy), so rebranding keeps working. */
+:root{
+  --glass:rgba(255,255,255,.62); --glass-strong:rgba(255,255,255,.82); --glass-line:rgba(255,255,255,.75);
+  --edge:color-mix(in srgb,var(--navy) 12%,transparent);
+  --shadow:0 1px 2px rgba(11,18,51,.05),0 8px 24px rgba(11,18,51,.07);
+  --blur:blur(18px) saturate(160%);
+  --card:var(--glass-strong);
+}
+body{font-size:14px;line-height:1.4;background:
+  radial-gradient(900px 600px at 12% -5%,color-mix(in srgb,var(--plum) 22%,transparent),transparent 65%),
+  radial-gradient(800px 600px at 105% 20%,color-mix(in srgb,var(--navy) 18%,transparent),transparent 60%),
+  radial-gradient(700px 500px at 50% 110%,color-mix(in srgb,var(--plum) 14%,transparent),transparent 60%),
+  #eef0f6;background-attachment:fixed}
+main{padding:12px;gap:10px;padding-bottom:84px}
+.page,.cols,.h-main,.h-side,.detail,.d-data,.d-hist{gap:10px}
+h1{font-size:20px;letter-spacing:-.01em}
+h2{font-size:11.5px;margin-top:4px}
+.note{font-size:12.5px}
+.card,.row,.docs tr,.org-box,fieldset.line,.preview{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:var(--shadow),inset 0 0 0 1px var(--edge);border-radius:14px}
+.card{padding:12px;gap:6px}
+.row{padding:9px 12px;gap:10px}
+.row .m{gap:2px}
+.list{gap:6px}
+.ann{border-left:3px solid var(--plum)}
+.btn{padding:8px 14px;border-radius:10px;font-size:13.5px;background:linear-gradient(180deg,color-mix(in srgb,var(--plum) 88%,white),var(--plum));box-shadow:0 1px 2px rgba(11,18,51,.18),inset 0 1px 0 rgba(255,255,255,.22);transition:transform .08s,box-shadow .15s,background .15s}
+.btn:hover:not(:disabled){box-shadow:0 3px 10px color-mix(in srgb,var(--plum) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.22)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn.alt{background:var(--glass-strong);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:0 1px 2px rgba(11,18,51,.06),inset 0 0 0 1px var(--edge)}
+.btn.alt:hover:not(:disabled){background:#fff;box-shadow:0 3px 10px rgba(11,18,51,.1),inset 0 0 0 1px var(--edge)}
+.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:8px}
+.btn.light{background:#fff;color:var(--plum)}
+.btns{gap:8px}
+.form{gap:4px}
+.form label{font-size:12.5px;margin-top:2px}
+.form input:not([type=checkbox]),.form select,.form textarea{padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.78);border:1px solid var(--edge);box-shadow:inset 0 1px 2px rgba(11,18,51,.05);transition:border-color .15s,box-shadow .15s,background .15s}
+.form input:not([type=checkbox]):focus,.form select:focus,.form textarea:focus{background:#fff;border-color:color-mix(in srgb,var(--plum) 55%,white);box-shadow:0 0 0 3px color-mix(in srgb,var(--plum) 16%,transparent);outline:0}
+.chip{padding:4px 10px;font-size:12.5px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:inset 0 0 0 1px var(--edge)}
+.chip.on{background:linear-gradient(180deg,color-mix(in srgb,var(--plum) 88%,white),var(--plum));border-color:transparent;box-shadow:0 2px 8px color-mix(in srgb,var(--plum) 30%,transparent)}
+.pill{font-size:11.5px;padding:1px 8px;background:color-mix(in srgb,var(--plum) 10%,white)}
+.err{padding:7px 10px;font-size:12.5px;border-radius:10px}
+.kv{font-size:13.5px;gap:3px 12px}
+.bar{padding:9px 14px;background:color-mix(in srgb,var(--plum) 86%,transparent);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 6px 18px rgba(11,18,51,.16)}
+.bar img{width:30px;height:30px}
+.bar .t b{font-size:15.5px}
+/* Phone: the tab bar floats as a frosted pill. */
+.tabs{background:none;border:0;padding:0 10px calc(8px + env(safe-area-inset-bottom));pointer-events:none}
+.tabs div{pointer-events:auto;background:var(--glass-strong);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:0 8px 28px rgba(11,18,51,.18),inset 0 0 0 1px var(--edge);border-radius:18px;padding:3px}
+.tabs button{padding:6px 2px 7px;font-size:10.5px;gap:2px;border-radius:14px}
+.tabs svg{width:20px;height:20px}
+.tabs button.on{background:color-mix(in srgb,var(--plum) 10%,transparent)}
+.shortcuts{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:2px 0}
+.shortcuts .btn{min-height:44px;font-weight:600}
+.docs tr{padding:9px 12px}
+.docs tbody{gap:6px}
+.org-box{border-top:3px solid var(--plum);width:150px}
+.org-box.on{width:220px}
+.org-name{padding:7px 8px;font-size:13px}
+.org ul{padding-top:16px}
+.org li{padding:16px 4px 0}
+.org>li{padding-top:0}
+.org ul::before,.org li::before,.org li::after{height:16px;border-color:color-mix(in srgb,var(--navy) 28%,transparent)}
+.splash{background:radial-gradient(900px 600px at 20% 0%,color-mix(in srgb,var(--plum) 70%,white),transparent 60%),linear-gradient(160deg,var(--plum),color-mix(in srgb,var(--plum) 45%,var(--navy)))}
+.door input{background:rgba(255,255,255,.92)}
+
+@media (min-width:960px){
+  body{font-size:14px}
+  .app{grid-template-columns:216px minmax(0,1fr);grid-template-rows:auto 1fr;background:none}
+  /* The side menu: a deep glass panel that stays put. */
+  .app::before{content:'';position:fixed;inset:10px auto 10px 10px;width:196px;border-radius:18px;z-index:0;
+    background:linear-gradient(170deg,color-mix(in srgb,var(--plum) 92%,white),var(--plum) 40%,color-mix(in srgb,var(--plum) 55%,var(--navy)));
+    box-shadow:0 12px 36px rgba(11,18,51,.28),inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.08)}
+  .bar{height:64px;padding:22px 22px 10px 26px;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+  .bar .t b{font-size:15.5px}
+  .tabs{top:64px;height:calc(100vh - 64px);padding:4px 16px 24px 18px;pointer-events:auto}
+  .tabs div{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:0;padding:0;gap:2px}
+  .tabs button{padding:8px 10px;font-size:13.5px;gap:10px;border-radius:10px}
+  .tabs svg{width:18px;height:18px}
+  .tabs button.on{background:rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+  .tabs .who{padding:10px 8px 6px;font-size:12px;margin-right:6px}
+  main{padding:20px 28px 40px 14px}
+  .page{gap:12px;max-width:1240px}
+  h1{font-size:24px}
+  .list{grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}
+  .page>.btn,.card>.btn,.h-main>.btn,.d-hist>.btn{min-width:150px}
+  .btns .btn{min-width:120px}
+  .row{transition:transform .12s,box-shadow .15s,background .15s}
+  .row:hover{background:var(--glass-strong);border-color:var(--glass-line);box-shadow:0 2px 4px rgba(11,18,51,.06),0 12px 28px rgba(11,18,51,.1),inset 0 0 0 1px var(--edge)}
+  .cols.two{grid-template-columns:minmax(0,1fr) 320px;gap:18px}
+  .detail{gap:12px 18px;grid-template-columns:minmax(0,1fr) 360px}
+  fieldset.line{padding:10px 12px;gap:8px 12px}
+  .docs{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:var(--shadow),inset 0 0 0 1px var(--edge);border-radius:14px}
+  .docs tr{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:0;padding:0}
+  .docs thead th{background:rgba(255,255,255,.5);font-size:12px}
+  .docs thead th button{padding:8px 12px;font-size:12px}
+  .docs thead th:not(:has(button)){padding:8px 12px}
+  .docs th.n,.docs td,.docs td.meta,.docs td.tags,.docs td.go{padding:7px 12px;font-size:13.5px;border-bottom:1px solid color-mix(in srgb,var(--navy) 7%,transparent)}
+  .docs tbody tr:hover>*{background:rgba(255,255,255,.55)}
+}
+/* People who ask their device for less transparency, or a browser that cannot blur, get solid panels. */
+@media (prefers-reduced-transparency:reduce){ :root{--glass:#fff;--glass-strong:#fff;--blur:none} }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){ :root{--glass:rgba(255,255,255,.92);--glass-strong:#fff} }
