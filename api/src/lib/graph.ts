@@ -208,3 +208,9 @@ export async function setManager(oid: string, managerOid: string | null): Promis
   if (managerOid) await call(`${GRAPH}/users/${oid}/manager/$ref`, { method: 'PUT', headers: json, body: JSON.stringify({ '@odata.id': `${GRAPH}/users/${managerOid}` }) });
   else await call(`${GRAPH}/users/${oid}/manager/$ref`, { method: 'DELETE' });
 }
+
+/** When the account's password was last set, as Microsoft records it. */
+export async function passwordChangedAt(oid: string): Promise<string | null> {
+  const u: any = await (await call(`${GRAPH}/users/${oid}?$select=lastPasswordChangeDateTime`)).json();
+  return u?.lastPasswordChangeDateTime ? String(u.lastPasswordChangeDateTime) : null;
+}

@@ -6,6 +6,7 @@ import { readJson, secured } from '../lib/http';
 import { cleanSettings } from '../lib/branding';
 import * as bamboo from '../lib/bamboo';
 import * as graph from '../lib/graph';
+import * as secretbox from '../lib/secretbox';
 import { notify } from '../lib/notify';
 
 // Admin, Forms: who can send each form and the steps it goes through.
@@ -158,6 +159,7 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'man
   catch (e) { ctx.error(e); directory_problem = e instanceof graph.GraphError && e.status === 403
     ? 'The portal is not allowed to read the list of Microsoft accounts yet. The GPCDC Portal app needs the User.Read.All permission.'
     : 'The list of Microsoft accounts could not be read. Try again in a minute.'; }
+  const waiting = new Set<string>(got(await db().from('temp_passwords').select('user_id')).map((t: any) => t.user_id));
   const taken = new Map<string, string>(staff.filter((s: any) => s.bamboo_id && s.entra_oid).map((s: any) => [String(s.entra_oid).toLowerCase(), s.bamboo_id]));
   return { connected: bamboo.ready(), last_sync: last[0] ?? null,
     issues: issues.map((i: any) => ({ id: i.id, kind: i.kind, name: i.users?.display_name ?? i.detail?.email ?? null, detail: i.detail, found_at: i.found_at })),
@@ -165,7 +167,7 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'man
       const u = linked.get(p.bamboo_id), d = u?.entra_oid ? directory?.find(x => x.oid.toLowerCase() === String(u.entra_oid).toLowerCase()) : undefined;
       return { bamboo_id: p.bamboo_id, name: p.name, email: p.email, title: p.title, department: p.department, location: p.location, active: p.active, employee_number: p.employee_number,
         suggested_address: bamboo.suggestedAddress({ firstName: p.first_name, middleName: p.middle_name, lastName: p.last_name, employeeNumber: p.employee_number }, domain),
-        account: u ? { name: u.display_name, email: u.email, enabled: d ? d.enabled : null, licensed: d ? d.licensed : null, is_you: u.id === user.id } : null };
+        account: u ? { name: u.display_name, email: u.email, enabled: d ? d.enabled : null, licensed: d ? d.licensed : null, is_you: u.id === user.id, temp_password_waiting: waiting.has(u.id) } : null };
     }),
     directory: directory?.map(d => ({ ...d, bamboo_id: taken.get(d.oid.toLowerCase()) ?? null })) ?? null, directory_problem };
 }) });
@@ -274,6 +276,9 @@ app.http('admin-bamboo-create-account', { methods: ['POST'], authLevel: 'anonymo
   try { await graph.assignStandardLicense(made.oid); }
   catch (e) { ctx.error(e); license_problem = graphSays(e, e instanceof graph.GraphError ? e.message : 'The license could not be assigned. Assign it in the Microsoft admin center.'); }
   const row = got(await db().from('users').insert({ kind: 'staff', email: address, entra_oid: made.oid, display_name: person.name, role: 'viewer', bamboo_id: bambooId }).select('id').single());
+  // Kept encrypted until the person sets their own password, so an Admin can look it up again.
+  try { got(await db().from('temp_passwords').upsert({ user_id: row.id, cipher: secretbox.seal(made.password), issued_at: new Date(Date.now() + 5000).toISOString(), issued_by: user.id })); }
+  catch (e) { ctx.error(e); }
   await db().from('audit_log').insert({ actor_id: user.id, action: 'microsoft.account_created', entity: 'user', entity_id: row.id, detail: { bamboo_id: bambooId, account: address, licensed: !license_problem } });
   await syncFromSaved(user, ctx);
   return noStore({ email: address, temp_password: made.password, licensed: !license_problem, license_problem });
@@ -285,6 +290,27 @@ async function connectedAccount(bambooId: string) {
   if (!person || !target?.entra_oid) throw new HttpError(404, 'That person is not connected to a Microsoft account.');
   return { person, target };
 }
+
+// POST /api/manage/bamboohr/people/{bambooId}/temp-password: show the temporary password again. It is only there until the
+// person sets their own; after that it is deleted and cannot be shown. Every look is written to the activity log.
+app.http('admin-bamboo-temp-password', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/people/{bambooId}/temp-password', handler: secured(async (req, user, ctx) => {
+  admin(user);
+  const { person, target } = await connectedAccount(bambooParam(req.params.bambooId));
+  const kept = got(await db().from('temp_passwords').select('cipher, issued_at').eq('user_id', target.id).maybeSingle());
+  if (!kept) throw new HttpError(404, `There is no temporary password on file for ${person.name}. Only accounts created in the portal have one, and only until the person sets their own.`);
+  let changed: string | null;
+  try { changed = await graph.passwordChangedAt(target.entra_oid); }
+  catch (e) { ctx.error(e); throw new HttpError(502, 'Microsoft could not be asked whether the password has been changed. Try again in a minute.'); }
+  if (secretbox.replaced(kept.issued_at, changed)) {
+    got(await db().from('temp_passwords').delete().eq('user_id', target.id));
+    throw new HttpError(410, `${person.name} has already set their own password, so the temporary one is gone.`);
+  }
+  let password: string;
+  try { password = secretbox.open(kept.cipher); }
+  catch (e) { ctx.error(e); throw new HttpError(500, 'The temporary password could not be read back. Reset the password in the Microsoft admin center.'); }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'microsoft.temp_password_viewed', entity: 'user', entity_id: target.id, detail: { account: target.email } });
+  return noStore({ email: target.email, temp_password: password });
+}) });
 
 // POST /api/manage/bamboohr/people/{bambooId}/disable: block the person's Microsoft sign-in, switch their portal account off,
 // and tell every Admin the mailbox needs converting. The license stays on, because a mailbox can only be converted while it has one.

@@ -118,32 +118,36 @@ function OrgChart() {
     catch (e) { setError(msg(e, 'That change did not save. Check your connection and try again.')); }
     await load(); setBusy('');
   };
-  const branch = (id: string | null, depth: number): JSX.Element[] => under(id).flatMap(u => {
-    const blocked = new Set([u.id, ...below(u.id)]);
-    return [
-      <div key={u.id} className="row" style={{ marginLeft: Math.min(depth, 6) * 20 }}>
-        <div className="m">
-          <b>{u.display_name}</b>
-          <small>{[u.title, u.department, under(u.id).length ? `${under(u.id).length} reporting` : null].filter(Boolean).join(' · ') || u.email}</small>
-          <div className="form bare">
+  const [open, setOpen] = useState('');
+  const node = (u: AdminUser): JSX.Element => {
+    const kids = under(u.id), blocked = new Set([u.id, ...below(u.id)]);
+    return (
+      <li key={u.id}>
+        <div className={`org-box ${open === u.id ? 'on' : ''}`}>
+          <button type="button" className="org-name" aria-expanded={open === u.id} onClick={() => setOpen(open === u.id ? '' : u.id)}>
+            <b>{u.display_name}</b>
+            <small>{u.title ?? 'No title'}</small>
+            {u.department && <small>{u.department}</small>}
+          </button>
+          {open === u.id && <div className="form bare">
             <label htmlFor={`oc-${u.id}`}>Reports to</label>
             <select id={`oc-${u.id}`} value={u.manager_id && ids.has(u.manager_id) ? u.manager_id : ''} disabled={!!busy} onChange={e => move(u, e.target.value)}>
               <option value="">Nobody (top of the chart)</option>
               {staff.filter(x => !blocked.has(x.id)).map(x => <option key={x.id} value={x.id}>{x.display_name}</option>)}
             </select>
-          </div>
+          </div>}
         </div>
-      </div>,
-      ...branch(u.id, depth + 1)];
-  });
+        {kids.length > 0 && <ul>{kids.map(node)}</ul>}
+      </li>);
+  };
   return (
     <>
-      <p className="note">Each person sits under the person they report to. Change "Reports to" to move someone; everyone under them moves too. The person someone reports to is who approves their requests. A change here is written to BambooHR and Microsoft as well.</p>
+      <p className="note">Tap a person to change who they report to; everyone under them moves too. The person someone reports to is who approves their requests. A change here is written to BambooHR and Microsoft as well. People with nobody above them sit along the top.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {notes.map(n => <p key={n} className="note" role="status">{n}</p>)}
       {users === null && !error && <p className="note">Loading…</p>}
       {users !== null && staff.length === 0 && <div className="card note">No staff accounts yet.</div>}
-      <div className="list" style={{ display: 'flex', flexDirection: 'column' }}>{branch(null, 0)}</div>
+      <div className="org-wrap"><ul className="org">{under(null).map(node)}</ul></div>
     </>
   );
 }
@@ -742,6 +746,8 @@ function Bamboo() {
                     ? <><button className="btn sm" disabled={busy} onClick={async () => { if (await save(() => api.admin.bambooDisable(p.bamboo_id), 'That account could not be disabled. Try again.')) setSure(''); }}>Yes, disable</button>
                         <button className="btn sm alt" disabled={busy} onClick={() => setSure('')}>Cancel</button></>
                     : <button className="btn sm alt" disabled={busy} onClick={() => setSure(p.bamboo_id)}>Disable account</button>)}
+                  {acct.temp_password_waiting && <button className="btn sm alt" disabled={busy} onClick={async () => { let r: Awaited<ReturnType<typeof api.admin.bambooTempPassword>> | undefined;
+                    if (await save(async () => { r = await api.admin.bambooTempPassword(p.bamboo_id); }, 'The temporary password could not be shown. Try again.') && r) { setMade({ name: p.name, email: r.email, password: r.temp_password, license_problem: null }); window.scrollTo({ top: 0, behavior: 'smooth' }); } }}>Show temporary password</button>}
                   {acct.enabled === false && acct.licensed && <button className="btn sm" disabled={busy || !converted[p.bamboo_id]} onClick={() => save(() => api.admin.bambooRemoveLicense(p.bamboo_id), 'The license could not be removed. Try again.')}>Remove license</button>}
                   <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, null), 'That person could not be disconnected. Try again.')}>Disconnect</button>
                 </> : b.directory && <>

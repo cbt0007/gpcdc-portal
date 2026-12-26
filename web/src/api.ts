@@ -177,6 +177,7 @@ export const api = {
     activity: () => call<{ activity: Activity[] }>('manage/activity'),
     bamboo: () => call<BambooStatus>('manage/bamboohr'),
     bambooSync: () => call<Record<string, number>>('manage/bamboohr/sync', { method: 'POST' }),
+    bambooTempPassword: (bambooId: string) => call<{ email: string; temp_password: string }>(`manage/bamboohr/people/${encodeURIComponent(bambooId)}/temp-password`, { method: 'POST' }),
     bambooCreateAccount: (bambooId: string, address: string) => call<{ email: string; temp_password: string; licensed: boolean; license_problem: string | null }>(`manage/bamboohr/people/${encodeURIComponent(bambooId)}/microsoft-account`, { method: 'POST', body: JSON.stringify({ address }) }),
     bambooDisable: (bambooId: string) => call<{ ok: true }>(`manage/bamboohr/people/${encodeURIComponent(bambooId)}/disable`, { method: 'POST', body: '{}' }),
     bambooRemoveLicense: (bambooId: string) => call<{ ok: true; removed: number }>(`manage/bamboohr/people/${encodeURIComponent(bambooId)}/remove-license`, { method: 'POST', body: JSON.stringify({ converted: true }) }),
@@ -225,7 +226,7 @@ export const api = {
   storage: () => call<{ used_bytes: number; total_bytes: number; percent_used: number; warn_at_percent: number; warning: boolean }>('storage'),
 };
 
-export interface BambooPerson { bamboo_id: string; name: string; email: string | null; title: string | null; department: string | null; location: string | null; active: boolean; employee_number: string | null; suggested_address: string | null; account: { name: string; email: string; enabled: boolean | null; licensed: boolean | null; is_you: boolean } | null }
+export interface BambooPerson { bamboo_id: string; name: string; email: string | null; title: string | null; department: string | null; location: string | null; active: boolean; employee_number: string | null; suggested_address: string | null; account: { name: string; email: string; enabled: boolean | null; licensed: boolean | null; is_you: boolean; temp_password_waiting?: boolean } | null }
 export interface DirectoryAccount { oid: string; email: string; name: string; enabled: boolean; licensed: boolean; bamboo_id: string | null }
 export interface BambooStatus {
   connected: boolean; last_sync: { at: string; detail: Record<string, number> } | null;

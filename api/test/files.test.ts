@@ -399,3 +399,16 @@ test('a BambooHR job change carries the current row forward and only replaces wh
   assert.equal(b.body.reportsTo, 'Ann Day'); assert.equal(b.body.department, ''); assert.equal(b.body.jobTitle, 'Teacher');
   assert.deepEqual(jobRow([], { location: 'STEM' }, '2026-12-26').body, { date: '2026-12-26', location: 'STEM' });
 });
+
+test('a stored temporary password reads back, and is treated as gone once the person sets their own', async () => {
+  const box = await import('../src/lib/secretbox');
+  process.env.GRAPH_CLIENT_SECRET = 'test-secret';
+  const sealed = box.seal('Tmp-Pass#2026xyz');
+  assert.ok(!sealed.includes('Tmp-Pass'));
+  assert.equal(box.open(sealed), 'Tmp-Pass#2026xyz');
+  const parts = sealed.split('.'); parts[2] = (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1);
+  assert.throws(() => box.open(parts.join('.')));   // a changed value is refused, not misread
+  assert.equal(box.replaced('2026-12-26T06:00:00Z', '2026-12-26T06:00:20Z'), false);   // Microsoft stamping the creation itself
+  assert.equal(box.replaced('2026-12-26T06:00:00Z', '2026-12-27T09:00:00Z'), true);
+  assert.equal(box.replaced('2026-12-26T06:00:00Z', null), false);
+});
