@@ -13,9 +13,15 @@ app.http('categories-list', { methods: ['GET'], authLevel: 'anonymous', route: '
 // GET /api/documents?category=<id>&q=<search>: listing only. File content, upload and download arrive with the OneDrive connection.
 app.http('documents-list', { methods: ['GET'], authLevel: 'anonymous', route: 'documents', handler: secured(async (req, user) => {
   const category = req.query.get('category') || null, q = req.query.get('q')?.trim() || null;
-  const { data, error } = await db().rpc('documents_for', { p_user: user.id, p_category: category, p_search: q });
-  if (error) throw error;
-  return { documents: data };
+  // The database hands rows back a thousand at a time, so ask until there are no more (5,000 at most).
+  const documents: unknown[] = [];
+  for (let from = 0; from < 5000; from += 1000) {
+    const { data, error } = await db().rpc('documents_for', { p_user: user.id, p_category: category, p_search: q }).range(from, from + 999);
+    if (error) throw error;
+    documents.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return { documents };
 }) });
 
 // ---------------------------------------------------------------- saved views
