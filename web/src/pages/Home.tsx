@@ -4,6 +4,17 @@ import { Announcement, api, ApiError, Me, Notice, Shortcut } from '../api';
 const AUDIENCE: Record<string, string> = { everyone: 'Everyone', staff: 'Staff only', role_and_above: 'By role', permission: 'Group', program: 'Program' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+const ICONS: Record<string, string> = {
+  'requests:new': 'M12 5v14M5 12h14',
+  requests: 'M4 13l3-8h10l3 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 13h5l1 2h4l1-2h5',
+  'documents:upload': 'M12 16V5M7 10l5-5 5 5M5 19h14',
+  documents: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  link: 'M14 5h5v5M19 5l-8 8M11 7H6a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5',
+};
+const Icon = ({ target }: { target: string }) => <span className="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[target] ?? ICONS.link} /></svg></span>;
+
 export default function Home({ me, go }: { me: Me; go: (target: string) => void }) {
   const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
   const [items, setItems] = useState<Announcement[] | null>(null);
@@ -24,13 +35,17 @@ export default function Home({ me, go }: { me: Me; go: (target: string) => void 
 
   return (
     <>
-      <h1>Hello, {me.user.display_name.split(' ')[0]}</h1>
-      <p className="note">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
-      {shortcuts.length > 0 && <nav className="shortcuts" aria-label="Shortcuts">
-        {shortcuts.map(s => s.kind === 'link'
-          ? <a key={s.id} className="btn alt" href={s.target} target="_blank" rel="noopener noreferrer">{s.label}</a>
-          : <button key={s.id} type="button" className="btn alt" onClick={() => go(s.target)}>{s.label}</button>)}
-      </nav>}
+      <section className="hero">
+        <img src="/logo-white.svg" alt="" aria-hidden="true" />
+        <p className="hero-date">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        <h1>{greeting()}, {me.user.display_name.split(' ')[0]}</h1>
+        <p className="hero-sub">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
+        {shortcuts.length > 0 && <nav className="shortcuts" aria-label="Shortcuts">
+          {shortcuts.map(s => s.kind === 'link'
+            ? <a key={s.id} className="tile" href={s.target} target="_blank" rel="noopener noreferrer"><Icon target="link" /><span>{s.label}</span></a>
+            : <button key={s.id} type="button" className="tile" onClick={() => go(s.target)}><Icon target={s.target} /><span>{s.label}</span></button>)}
+        </nav>}
+      </section>
       <div className={`cols ${notices.length ? 'two' : ''}`}>
         <section className="h-main">
       <h2>Announcements</h2>
