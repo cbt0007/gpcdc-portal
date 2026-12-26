@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 /**
  * One search, filter, group and sort tool used on every list in the portal.
@@ -58,7 +58,7 @@ export function compare<T>(a: T, b: T, f: Field<T> | undefined, dir: 'asc' | 'de
 
 export interface Group<T> { name: string; items: T[] }
 
-export function useFinder<T>(items: T[] | null, fields: Field<T>[], opts: { id: string; text?: string; onText?: (s: string) => void; sort?: Sort; onSort?: (s: Sort) => void; defaultSort?: Sort; placeholder?: string } ) {
+export function useFinder<T>(items: T[] | null, fields: Field<T>[], opts: { id: string; text?: string; onText?: (s: string) => void; sort?: Sort; onSort?: (s: Sort) => void; defaultSort?: Sort; placeholder?: string; pageSize?: number } ) {
   const [ownText, setOwnText] = useState('');
   const text = opts.text ?? ownText, setText = opts.onText ?? setOwnText;
   const [ownSort, setOwnSort] = useState<Sort>(opts.defaultSort ?? { key: fields[0].key, dir: 'asc' });
@@ -84,10 +84,15 @@ export function useFinder<T>(items: T[] | null, fields: Field<T>[], opts: { id: 
     return out.sort((a, b) => compare(a, b, f1, sort.dir) || compare(a, b, f2, 'asc'));
   }, [items, text, picked, from, to, sort.key, sort.dir, then]);
 
+  // Long lists come a page at a time. A grouped list is not paged: its groups start folded instead.
+  const [size, setSize] = useState(opts.pageSize ?? 50);
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [text, picked, from, to, size, groupBy]);
+  const total = shown?.length ?? 0, pages = size ? Math.max(1, Math.ceil(total / size)) : 1, at = Math.min(page, pages - 1);
   const groups = useMemo((): Group<T>[] | null => {
     if (!shown) return null;
     const g = fields.find(f => f.key === groupBy);
-    if (!g) return [{ name: '', items: shown }];
+    if (!g) return [{ name: '', items: size ? shown.slice(at * size, at * size + size) : shown }];
     const map = new Map<string, T[]>();
     for (const i of shown) {
       const v = g.get(i), names = v == null || v === '' || (Array.isArray(v) && !v.length) ? [`No ${g.label.toLowerCase()}`] : Array.isArray(v) ? v.map(String) : [g.kind === 'date' ? monthOf(v) : String(v)];
@@ -95,8 +100,24 @@ export function useFinder<T>(items: T[] | null, fields: Field<T>[], opts: { id: 
     }
     const list = [...map.entries()].map(([name, items]) => ({ name, items }));
     return g.kind === 'date' ? list : list.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
-  }, [shown, groupBy]);
+  }, [shown, groupBy, size, at]);
 
+  useEffect(() => { if (groupBy && groups && total > 100) setClosed(new Set(groups.map(x => x.name))); }, [groupBy]);
+  const pager = !groupBy && total > 25 ? (
+    <div className="pager">
+      <span className="note">{size ? `${at * size + 1} to ${Math.min(total, at * size + size)} of ${total}` : `All ${total}`}</span>
+      {size > 0 && pages > 1 && <>
+        <button type="button" className="btn sm alt" disabled={at === 0} onClick={() => setPage(0)} aria-label="First page">«</button>
+        <button type="button" className="btn sm alt" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>
+        <span className="note">Page {at + 1} of {pages}</span>
+        <button type="button" className="btn sm alt" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button>
+        <button type="button" className="btn sm alt" disabled={at >= pages - 1} onClick={() => setPage(pages - 1)} aria-label="Last page">»</button>
+      </>}
+      <label className="sr" htmlFor={`f-${opts.id}-size`}>Rows per page</label>
+      <select id={`f-${opts.id}-size`} value={size} onChange={e => setSize(Number(e.target.value))}>
+        {[25, 50, 100, 250].map(n => <option key={n} value={n}>{n} per page</option>)}<option value={0}>Show all</option>
+      </select>
+    </div>) : null;
   const active = Object.values(picked).filter(Boolean).length + (from ? 1 : 0) + (to ? 1 : 0) + (groupBy ? 1 : 0) + (then ? 1 : 0);
   const clear = () => { setPicked({}); setFrom(''); setTo(''); setGroupBy(''); setThen(''); setText(''); };
   const id = `f-${opts.id}`;
@@ -134,7 +155,7 @@ export function useFinder<T>(items: T[] | null, fields: Field<T>[], opts: { id: 
   );
   const isOpen = (name: string) => !closed.has(name);
   const toggle = (name: string) => setClosed(s => { const n = new Set(s); n.has(name) ? n.delete(name) : n.add(name); return n; });
-  return { bar, shown, groups, grouped: !!groupBy, isOpen, toggle, count: shown?.length ?? 0 };
+  return { bar, pager, shown, groups, grouped: !!groupBy, isOpen, toggle, count: shown?.length ?? 0 };
 }
 
 /** The heading over one group, with a count; click to fold it away. */

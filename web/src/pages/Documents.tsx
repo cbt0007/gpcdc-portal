@@ -247,7 +247,7 @@ export default function Documents({ startCategory = '', importResult = '', start
       {sorted && sorted.length > 0 && <table className="docs">
         <caption className="note">{docs!.length >= 5000 ? 'Showing the newest 5,000. Choose a category to see the rest.' : `${sorted.length} ${sorted.length === 1 ? 'document' : 'documents'}`}</caption>
         <thead><tr>
-          <th scope="col" className="selh"><input type="checkbox" aria-label="Select all shown" checked={allPicked} onChange={e => setPicked(e.target.checked ? new Set(shownIds) : new Set())} /></th>
+          <th scope="col" className="selh"><input type="checkbox" aria-label={`Select all ${shownIds.length} that match`} title={`Select all ${shownIds.length} that match, on every page`} checked={allPicked} onChange={e => setPicked(e.target.checked ? new Set(shownIds) : new Set())} /></th>
           {COLUMNS.slice(0, 2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
           <th scope="col">Tags</th>
           {COLUMNS.slice(2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
@@ -278,6 +278,7 @@ export default function Documents({ startCategory = '', importResult = '', start
           ))])}
         </tbody>
       </table>}
+      {finder.pager}
     </>
   );
 }

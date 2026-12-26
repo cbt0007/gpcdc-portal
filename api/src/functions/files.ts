@@ -125,25 +125,16 @@ app.http('uploads-cancel', { methods: ['DELETE'], authLevel: 'anonymous', route:
 // everyone else can tag the files they added themselves. Files a person may not change are skipped and counted.
 app.http('documents-tags', { methods: ['POST'], authLevel: 'anonymous', route: 'documents/tags', handler: secured(async (req, user) => {
   const b = await readJson<{ ids?: unknown; add?: unknown; remove?: unknown }>(req);
-  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 500);
+  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 5000);
   if (!ids.length || ids.some(i => !/^[0-9a-f-]{36}$/i.test(i))) throw new HttpError(400, 'Choose the files first.');
   const add = cleanTags(b.add), remove = cleanTags(b.remove).map(t => t.toLowerCase());
   if (!add.length && !remove.length) throw new HttpError(400, 'Type a tag first.');
-  const isAdmin = user.kind === 'staff' && user.role === 'admin';
-  const found = await db().from('documents').select('id, tags, uploaded_by').in('id', ids);
-  if (found.error) throw found.error;
-  let changed = 0, skipped = ids.length - found.data.length;
-  for (const d of found.data) {
-    const sees = await db().rpc('can_see_document', { p_user: user.id, p_doc: d.id });
-    if (sees.error) throw sees.error;
-    if (!sees.data || !(isAdmin || d.uploaded_by === user.id)) { skipped++; continue; }
-    const next = cleanTags([...(d.tags as string[]).filter(t => !remove.includes(t.toLowerCase())), ...add]);
-    if (next.join('\u0000') === (d.tags as string[]).join('\u0000')) continue;
-    const u = await db().from('documents').update({ tags: next }).eq('id', d.id);
-    if (u.error) throw u.error;
-    changed++;
-  }
-  if (changed) await db().from('audit_log').insert({ actor_id: user.id, action: 'document.tags', entity: 'document', entity_id: null, detail: { files: changed, added: add, removed: remove } });
+  // One call to the database does the whole batch, however many files are picked.
+  const r = await db().rpc('tag_documents', { p_user: user.id, p_ids: ids, p_add: add, p_remove: remove });
+  if (r.error) throw r.error;
+  const row = (Array.isArray(r.data) ? r.data[0] : r.data) ?? { changed: 0, skipped: ids.length };
+  const changed = Number(row.changed), skipped = Number(row.skipped);
+  if (changed) await db().from('audit_log').insert({ actor_id: user.id, action: 'document.tags', entity: 'document', detail: { files: changed, added: add, removed: remove } });
   return { changed, skipped };
 }) });
 

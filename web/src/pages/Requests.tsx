@@ -92,6 +92,7 @@ export default function Requests({ me, startId = '', startNew = false }: { me: M
         })}
       </div>}
       </Fragment>)}
+      {finder.pager}
     </>
   );
 }

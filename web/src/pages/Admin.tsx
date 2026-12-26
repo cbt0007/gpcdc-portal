@@ -114,6 +114,7 @@ function People({ me }: { me: Me }) {
         ))}
       </div>}
       </Fragment>)}
+      {finder.pager}
     </>
   );
 }

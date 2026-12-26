@@ -426,3 +426,6 @@ body::after{background:
 .docs input[type=checkbox]{width:16px;height:16px;accent-color:var(--plum)}
 .bulk{position:sticky;top:8px;z-index:6;border-left:0}
 @media (min-width:960px){ .docs td.sel,.docs th.selh{display:table-cell;width:1%;padding:7px 4px 7px 12px;border-bottom:1px solid color-mix(in srgb,var(--navy) 7%,transparent)} .docs th.n{flex:none} }
+.pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;padding:4px 2px}
+.pager select{padding:5px 8px;border-radius:8px;border:1px solid var(--edge);background:rgba(255,255,255,.78);font-size:12.5px}
+.pager>.note:first-child{margin-right:auto}
