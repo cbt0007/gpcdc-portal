@@ -143,7 +143,7 @@ function OrgChart() {
       {notes.map(n => <p key={n} className="note" role="status">{n}</p>)}
       {users === null && !error && <p className="note">Loading…</p>}
       {users !== null && staff.length === 0 && <div className="card note">No staff accounts yet.</div>}
-      <div className="list">{branch(null, 0)}</div>
+      <div className="list" style={{ display: 'flex', flexDirection: 'column' }}>{branch(null, 0)}</div>
     </>
   );
 }
