@@ -40,7 +40,9 @@ export default function Requests({ me, startId = '', startNew = false }: { me: M
       <h1>Requests</h1>
       {sent && <p className="note" role="status">{sent}</p>}
       {processes && processes.length > 0 && !picking && <button className="btn" onClick={() => { setPicking(true); setSent(''); }}>New request</button>}
-      {picking && <div className="card form">
+      {picking && processes === null && <p className="note">Loading…</p>}
+      {picking && processes?.length === 0 && <div className="card note">There is nothing you can send yet. Ask an Admin to switch a form on for you.</div>}
+      {picking && processes && processes.length > 0 && <div className="card form">
         <b>What do you need to send?</b>
         <div className="list">{processes!.map(p => (
           <button key={p.key} className="row pick" onClick={() => setFilling(p)}><div className="m"><b>{p.name}</b>{p.description && <small>{p.description}</small>}</div></button>
