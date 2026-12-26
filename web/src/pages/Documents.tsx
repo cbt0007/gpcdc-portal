@@ -93,17 +93,59 @@ export default function Documents({ startCategory = '', importResult = '', start
     catch (e) { setError(e instanceof ApiError ? e.message : 'The tags did not save. Try again.'); }
     setBulkBusy(false);
   }
-  async function bulkMove() {
-    const [c, f] = moveTo.split('|'); if (!c) return;
-    setBulkBusy(true); setBulkNote(''); setError('');
+  // ---- Explorer view, and dragging things onto folders
+  const [explorer, setExplorerState] = useState(() => { try { return localStorage.getItem('docs-view') === 'explorer'; } catch { return false; } });
+  const setExplorer = (on: boolean) => { setExplorerState(on); try { localStorage.setItem('docs-view', on ? 'explorer' : 'tiles'); } catch { /* not remembered */ } };
+  const [openNodes, setOpenNodes] = useState<Set<string>>(new Set());
+  const nextFolder = useRef('');
+  const goTo = (c: string, f: string) => { setPicked(new Set()); setPickedFolders(new Set()); if (c === cat) setFolder(f); else { nextFolder.current = f; setCat(c); } };
+  const drag = useRef<{ files: string[]; folders: string[] } | null>(null);
+  const [over, setOver] = useState('');
+  const [ask, setAsk] = useState<{ files: string[]; folders: string[]; c: string; f: string | null } | null>(null);
+  const startDrag = (e: React.DragEvent, kind: 'file' | 'folder', id: string) => {
+    const chosen = kind === 'file' ? picked.has(id) : pickedFolders.has(id);
+    drag.current = chosen ? { files: [...picked], folders: [...pickedFolders] } : kind === 'file' ? { files: [id], folders: [] } : { files: [], folders: [id] };
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id);
+  };
+  /** Makes an element a place things can be dropped: a folder, a category, or a step in the path. */
+  const dropOn = (c: string, f: string | null) => {
+    const key = `${c}|${f ?? ''}`;
+    return {
+      onDragOver: (e: React.DragEvent) => { if (!drag.current || (f && drag.current.folders.includes(f))) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key); },
+      onDragLeave: () => setOver(o => o === key ? '' : o),
+      onDrop: (e: React.DragEvent) => { e.preventDefault(); setOver(''); const d = drag.current; drag.current = null; if (!d) return;
+        // Another category means different people can see the files, so that move is confirmed first.
+        if (c !== cat) setAsk({ ...d, c, f }); else doMove(d.files, d.folders, c, f); },
+      'data-over': over === key ? 'yes' : undefined,
+    };
+  };
+  async function doMove(files: string[], dirs: string[], c: string, f: string | null) {
+    setBulkBusy(true); setBulkNote(''); setError(''); setAsk(null);
     try {
       const notes: string[] = [];
-      if (pickedFolders.size) { const r = await api.moveFolders([...pickedFolders], c, f || null); notes.push(`${r.moved} ${r.moved === 1 ? 'folder' : 'folders'} moved${r.skipped.length ? `. Not moved: ${r.skipped.join(' ')}` : ''}`); }
-      if (picked.size) { const r = await api.moveDocuments([...picked], c, f || null); notes.push(`${r.moved} ${r.moved === 1 ? 'file' : 'files'} moved${r.skipped ? `, ${r.skipped} skipped (only an Admin can move files someone else added, or move between categories)` : ''}`); }
-      setBulkNote(notes.join('. ') + '.'); setPicked(new Set()); setPickedFolders(new Set()); await loadFolders(); await loadDocs(); loadCats();
+      if (dirs.length) { const r = await api.moveFolders(dirs, c, f); notes.push(`${r.moved} ${r.moved === 1 ? 'folder' : 'folders'} moved${r.skipped.length ? `. Not moved: ${r.skipped.join(' ')}` : ''}`); }
+      if (files.length) { const r = await api.moveDocuments(files, c, f); notes.push(`${r.moved} ${r.moved === 1 ? 'file' : 'files'} moved${r.skipped ? `, ${r.skipped} skipped (only an Admin can move files someone else added, or move between categories)` : ''}`); }
+      const where = [cats.find(x => x.id === c)?.name, pathOf(f)].filter(Boolean).join(' / ');
+      setBulkNote(`${notes.join('. ')} to ${where}.`); setPicked(new Set()); setPickedFolders(new Set()); await loadFolders(); await loadDocs(); loadCats();
     } catch (e) { setError(e instanceof ApiError ? e.message : 'The move did not finish. Try again.'); }
     setBulkBusy(false);
   }
+  const FolderIcon = () => <svg className="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>;
+  const treeNode = (c: string, f: Folder | null, name: string, depth: number): JSX.Element => {
+    const id = f?.id ?? '', key = `${c}|${id}`;
+    const kids = folders.filter(x => x.category_id === c && (x.parent_id ?? '') === id).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+    const isOpen = openNodes.has(key) || (c === cat && (id === '' || trail(folder).some(t => t.id === id)));
+    return <li key={key}>
+      <div className={`tnode ${c === cat && id === folder && !atRoot ? 'on' : ''}`} style={{ paddingLeft: 4 + depth * 14 }} {...dropOn(c, f?.id ?? null)}
+        draggable={!!f?.mine} onDragStart={f ? e => startDrag(e, 'folder', f.id) : undefined}>
+        <button type="button" className="twist" aria-label={isOpen ? `Close ${name}` : `Open ${name}`} disabled={!kids.length}
+          onClick={() => setOpenNodes(s => { const n = new Set(s); isOpen ? n.delete(key) : n.add(key); return n; })}>{kids.length ? (isOpen ? '▾' : '▸') : ''}</button>
+        <button type="button" className="tname" onClick={() => goTo(c, id)}><FolderIcon /><span>{name}</span></button>
+      </div>
+      {isOpen && kids.length > 0 && <ul>{kids.map(k => treeNode(c, k, k.name, depth + 1))}</ul>}
+    </li>;
+  };
+  async function bulkMove() { const [c, f] = moveTo.split('|'); if (c) await doMove([...picked], [...pickedFolders], c, f || null); }
   async function bulkDelete() {
     setBulkBusy(true); setBulkNote(''); setError('');
     let gone = 0; const kept: string[] = [];
@@ -123,7 +165,7 @@ export default function Documents({ startCategory = '', importResult = '', start
     .catch(e => setError(e instanceof ApiError ? e.message : 'Documents could not be loaded.'));
 
   useEffect(() => { loadCats(); }, []);
-  useEffect(() => { setPicked(new Set()); setPickedFolders(new Set()); setFolder(''); loadDocs(); }, [cat]);
+  useEffect(() => { setPicked(new Set()); setPickedFolders(new Set()); setFolder(nextFolder.current); nextFolder.current = ''; loadDocs(); }, [cat]);
 
   const patch = (key: number, change: Partial<Job>) => setJobs(js => js.map(j => j.key === key ? { ...j, ...change } : j));
 
@@ -250,23 +292,27 @@ export default function Documents({ startCategory = '', importResult = '', start
       {browsing && <div className="card folders">
         <nav className="crumbs" aria-label="Folder path">
           <button className="link" onClick={() => { setCat(''); setFolder(''); }}>All documents</button>
-          {cat && <span> › <button className="link" onClick={() => setFolder('')}>{cats.find(c => c.id === cat)?.name ?? 'Category'}</button></span>}
-          {trail(folder).map(f => <span key={f.id}> › <button className="link" onClick={() => setFolder(f.id)}>{f.name}</button></span>)}
+          {cat && <span> › <button className="link" {...dropOn(cat, null)} onClick={() => setFolder('')}>{cats.find(c => c.id === cat)?.name ?? 'Category'}</button></span>}
+          {trail(folder).map(f => <span key={f.id}> › <button className="link" {...dropOn(cat, f.id)} onClick={() => setFolder(f.id)}>{f.name}</button></span>)}
+          <span className="viewpick" role="group" aria-label="View">
+            <button type="button" className={`btn sm alt ${!explorer ? 'on' : ''}`} aria-pressed={!explorer} onClick={() => setExplorer(false)}>Tiles</button>
+            <button type="button" className={`btn sm alt ${explorer ? 'on' : ''}`} aria-pressed={explorer} onClick={() => setExplorer(true)}>Explorer</button>
+          </span>
         </nav>
-        <div className="folder-grid">
-          {!atRoot && here.map(f => <div key={f.id} className={`folder-item ${pickedFolders.has(f.id) ? 'on' : ''}`}>
+        {!explorer && <div className="folder-grid">
+          {!atRoot && here.map(f => <div key={f.id} className={`folder-item ${pickedFolders.has(f.id) ? 'on' : ''}`} draggable={f.mine} onDragStart={e => startDrag(e, 'folder', f.id)} {...dropOn(cat, f.id)}>
             {f.mine && <input type="checkbox" aria-label={`Select folder ${f.name}`} checked={pickedFolders.has(f.id)} onChange={e => tickFolder(f.id, e.target.checked)} />}
             <button className="folder" onClick={() => { setFolder(f.id); setPicked(new Set()); setPickedFolders(new Set()); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
               <span><b>{f.name}</b><small>{counts(folders.filter(x => x.parent_id === f.id).length, countIn(f.id))}</small></span>
             </button>
           </div>)}
-          {atRoot && cats.map(c => <button key={c.id} className="folder" onClick={() => setCat(c.id)}>
+          {atRoot && cats.map(c => <button key={c.id} className="folder" {...dropOn(c.id, null)} onClick={() => setCat(c.id)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
             <span><b>{c.name}</b><small>{counts(folders.filter(x => x.category_id === c.id && !x.parent_id).length, c.document_count)}</small></span>
           </button>)}
           {!atRoot && here.length === 0 && <p className="note">No folders inside this one.</p>}
-        </div>
+        </div>}
         <div className="finder-top">
           {newFolder === null && renaming === null && <>
             {!atRoot && (canDelete || cats.find(c => c.id === cat)?.can_upload) && <button className="btn sm alt" onClick={() => setNewFolder('')}>New folder</button>}
@@ -306,6 +352,11 @@ export default function Documents({ startCategory = '', importResult = '', start
       {docs === null && !error && <p className="note">Loading…</p>}
       {!atRoot && docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
       {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
+      {ask && <div className="card bulk" role="alertdialog" aria-label="Confirm move">
+        <b>Move {[ask.files.length ? `${ask.files.length} ${ask.files.length === 1 ? 'file' : 'files'}` : '', ask.folders.length ? `${ask.folders.length} ${ask.folders.length === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} to {[cats.find(x => x.id === ask.c)?.name, pathOf(ask.f)].filter(Boolean).join(' / ')}?</b>
+        <p className="note">That is a different category, so the people who can see these files will change to whoever can see that category.</p>
+        <div className="finder-top"><button className="btn sm" disabled={bulkBusy} onClick={() => doMove(ask.files, ask.folders, ask.c, ask.f)}>Move them</button><button className="btn sm alt" onClick={() => setAsk(null)}>Cancel</button></div>
+      </div>}
       {bulkNote && <p className="note" role="status">{bulkNote}</p>}
       {(picked.size > 0 || pickedFolders.size > 0) && <div className="card bulk">
         <b>{[picked.size ? `${picked.size} ${picked.size === 1 ? 'file' : 'files'}` : '', pickedFolders.size ? `${pickedFolders.size} ${pickedFolders.size === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} selected</b>
@@ -323,8 +374,10 @@ export default function Documents({ startCategory = '', importResult = '', start
           <button className="link" onClick={() => { setPicked(new Set()); setPickedFolders(new Set()); setBulkSure(false); }}>Clear selection</button>
         </div>
       </div>}
-      {sorted && sorted.length > 0 && <table className="docs">
-        <caption className="note">{docs!.length >= 5000 ? 'Showing the newest 5,000. Choose a category to see the rest.' : `${sorted.length} ${sorted.length === 1 ? 'document' : 'documents'}`}</caption>
+      <div className={explorer && browsing ? 'explorer' : undefined}>
+      {explorer && browsing && <nav className="tree" aria-label="Folders"><ul>{cats.map(c => treeNode(c.id, null, c.name, 0))}</ul></nav>}
+      {((sorted && sorted.length > 0) || (explorer && browsing && (atRoot ? cats.length > 0 : here.length > 0))) && <table className={`docs ${explorer ? 'compact' : ''}`}>
+        <caption className="note">{docs!.length >= 5000 ? 'Showing the newest 5,000. Choose a category to see the rest.' : `${explorer && browsing && !atRoot && here.length ? `${here.length} ${here.length === 1 ? 'folder' : 'folders'}, ` : ''}${sorted!.length} ${sorted!.length === 1 ? 'document' : 'documents'}`}</caption>
         <thead><tr>
           <th scope="col" className="selh"><input type="checkbox" aria-label={`Select all ${shownIds.length} that match`} title={`Select all ${shownIds.length} that match, on every page`} checked={allPicked} onChange={e => setPicked(e.target.checked ? new Set(shownIds) : new Set())} /></th>
           {COLUMNS.slice(0, 2).map(c => <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><button onClick={() => sortBy(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>)}
@@ -333,9 +386,16 @@ export default function Documents({ startCategory = '', importResult = '', start
           <th scope="col"><span className="sr">Open</span></th>
         </tr></thead>
         <tbody>
+          {explorer && browsing && atRoot && cats.map(c => <tr key={c.id} className="frow" {...dropOn(c.id, null)} onClick={() => goTo(c.id, '')}>
+            <td className="sel" /><th scope="row" className="n"><button type="button" className="fopen"><FolderIcon />{c.name}</button></th>
+            <td className="meta">Category</td><td className="tags" /><td className="meta" /><td className="meta num">{counts(folders.filter(x => x.category_id === c.id && !x.parent_id).length, c.document_count)}</td><td className="meta" /><td className="go" /></tr>)}
+          {explorer && browsing && !atRoot && here.map(f => <tr key={f.id} className={`frow ${pickedFolders.has(f.id) ? 'on' : ''}`} draggable={f.mine} onDragStart={e => startDrag(e, 'folder', f.id)} {...dropOn(cat, f.id)} onDoubleClick={() => goTo(cat, f.id)}>
+            <td className="sel">{f.mine && <input type="checkbox" aria-label={`Select folder ${f.name}`} checked={pickedFolders.has(f.id)} onChange={e => tickFolder(f.id, e.target.checked)} />}</td>
+            <th scope="row" className="n"><button type="button" className="fopen" onClick={() => goTo(cat, f.id)}><FolderIcon />{f.name}</button></th>
+            <td className="meta">Folder</td><td className="tags" /><td className="meta" /><td className="meta num">{counts(folders.filter(x => x.parent_id === f.id).length, countIn(f.id))}</td><td className="meta" /><td className="go" /></tr>)}
           {finder.groups!.flatMap(g => [finder.grouped ? <tr key={`g-${g.name}`} className="grp"><th colSpan={8}><GroupHead name={g.name} count={g.items.length} open={finder.isOpen(g.name)} onToggle={() => finder.toggle(g.name)} /></th></tr> : null,
             ...(finder.isOpen(g.name) ? g.items : []).map(d => (
-            <tr key={`${g.name}-${d.id}`}>
+            <tr key={`${g.name}-${d.id}`} className={picked.has(d.id) ? 'on' : undefined} draggable onDragStart={e => startDrag(e, 'file', d.id)}>
               <td className="sel"><input type="checkbox" aria-label={`Select ${d.name}`} checked={picked.has(d.id)} onChange={e => tick(d.id, e.target.checked)} /></td>
               <th scope="row" className="n">{d.name}{d.expires_on && <> <span className="pill warn">Expires {d.expires_on}</span></>}</th>
               <td className="meta">{d.category_name}{!browsing && d.folder_id ? ` / ${pathOf(d.folder_id)}` : ""}</td>
@@ -357,6 +417,7 @@ export default function Documents({ startCategory = '', importResult = '', start
           ))])}
         </tbody>
       </table>}
+      </div>
       {finder.pager}
     </>
   );

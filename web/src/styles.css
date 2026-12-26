@@ -447,3 +447,39 @@ body::after{background:
 .folder-item input{width:16px;height:16px;flex:none;accent-color:var(--plum)}
 .folder-item.on .folder{background:color-mix(in srgb,var(--plum) 10%,white);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--plum) 45%,transparent)}
 .folder-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+/* ---- Drag and drop, and the Explorer view (a folder tree beside a compact list) ---- */
+[data-over=yes]{outline:2px dashed var(--plum)!important;outline-offset:1px;background:color-mix(in srgb,var(--plum) 12%,white)!important;border-radius:8px}
+[draggable=true]{cursor:grab}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.viewpick{margin-left:auto;display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:rgba(255,255,255,.5);box-shadow:inset 0 0 0 1px var(--edge)}
+.viewpick .btn{border:0;box-shadow:none;background:none;padding:3px 10px;font-weight:600}
+.viewpick .btn.on{background:var(--grad);color:#fff}
+.docs tr.on>*{background:color-mix(in srgb,var(--plum) 8%,transparent)}
+.fi{width:17px;height:17px;flex:none;fill:color-mix(in srgb,#f4b740 55%,white);stroke:#c98a12;stroke-width:1.5;stroke-linejoin:round;vertical-align:-3px;margin-right:6px}
+.fopen{all:unset;cursor:pointer;font-weight:600}
+.fopen:hover{text-decoration:underline}
+.fopen:focus-visible{outline:2px solid var(--plum);border-radius:4px}
+.explorer{display:flex;flex-direction:column;gap:10px}
+.tree{border-radius:14px;padding:8px 6px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-line);box-shadow:var(--shadow),inset 0 0 0 1px var(--edge);max-height:220px;overflow:auto}
+.tree ul{list-style:none;margin:0;padding:0}
+.tnode{display:flex;align-items:center;border-radius:7px}
+.tnode.on{background:color-mix(in srgb,var(--plum) 12%,transparent)}
+.tnode:hover{background:rgba(255,255,255,.7)}
+.twist{all:unset;width:16px;text-align:center;font-size:11px;color:var(--muted);cursor:pointer;flex:none}
+.twist:disabled{cursor:default}
+.tname{all:unset;cursor:pointer;display:flex;align-items:center;flex:1;min-width:0;padding:3px 6px 3px 2px;font-size:13px}
+.tname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tname:focus-visible,.twist:focus-visible{outline:2px solid var(--plum);border-radius:5px}
+.docs.compact th.n{font-weight:500}
+.docs.compact tr.frow th.n{font-weight:600}
+@media (min-width:960px){
+  .explorer{display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;align-items:start}
+  .tree{max-height:calc(100vh - 230px);position:sticky;top:10px}
+  .docs.compact th.n,.docs.compact td,.docs.compact td.meta,.docs.compact td.tags,.docs.compact td.go,.docs.compact td.sel{padding:3px 10px;font-size:13px}
+  .docs.compact thead th button,.docs.compact thead th:not(:has(button)){padding:5px 10px}
+  .docs.compact .chip{padding:1px 8px;font-size:11.5px}
+  .docs.compact .btn.sm{padding:2px 8px;font-size:12px}
+  .docs.compact td.go .chips{opacity:.35;transition:opacity .12s}
+  .docs.compact tr:hover td.go .chips,.docs.compact tr:focus-within td.go .chips{opacity:1}
+  .docs td.num{text-align:right;white-space:nowrap}
+}
