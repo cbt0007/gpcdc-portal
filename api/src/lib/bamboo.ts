@@ -60,6 +60,7 @@ export async function postClockEntries(entries: ClockEntry[]): Promise<void> { a
 /** Why BambooHR said no, for the Admin looking at the screen. */
 export function reason(e: BambooError): string {
   if (e.status === 401) return 'BambooHR did not accept the portal\'s key. An Admin needs to check the BambooHR key in the portal\'s settings.';
+  if (/access denied/i.test(e.message)) return 'The Portal Integration account in BambooHR can see the Job Information fields but is not allowed to edit them. In BambooHR, open Settings, Access Levels, Portal Integration and set Job Information (date, location, department, job title, reports to) to Edit.';
   if (e.status === 403) return 'The Portal Integration account in BambooHR is not allowed to do this. Check its access level.';
   if (e.status === 409) return 'BambooHR already has a clock entry that overlaps this one. Fix it in BambooHR, then choose "I entered it by hand".';
   if (e.status === 400) return `BambooHR would not take it: ${e.message}`;
