@@ -548,31 +548,78 @@ function Settings({ onSaved }: { onSaved: (o: Partial<OrgSettings>) => void }) {
 }
 
 const ISSUE: Record<string, (d: Record<string, string>) => string> = {
-  not_in_bamboohr: () => 'Has a portal account but no match in BambooHR. Check that the work email is the same in both.',
-  manager_not_in_portal: d => `BambooHR says their manager is ${d.manager}, who has not signed in to the portal yet. The manager will link up on the first sync after they do.`,
+  not_connected: () => 'Has a portal account that is not connected to anyone in BambooHR yet. Connect them in the list below.',
+  gone_from_bamboohr: () => 'Connected to a BambooHR record that BambooHR no longer returns. Disconnect them below and connect the right record.',
+  manager_not_connected: d => `BambooHR says their manager is ${d.manager}, who is not connected to a Microsoft account yet. Connect the manager below and this fills in.`,
   left_bamboohr: () => 'Marked inactive in BambooHR but still switched on in the portal. Start a Staff offboarding request, or switch the account off under People.',
+  not_in_bamboohr: () => 'Has a portal account that is not connected to anyone in BambooHR yet.',
+  manager_not_in_portal: d => `BambooHR says their manager is ${d.manager}, who is not connected yet.`,
 };
+const plainName = (s: string) => s.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
 
-/** The link to BambooHR: bring people's job details across, and see what needs a person to look at. */
+/** The link to BambooHR: everyone it holds, which Microsoft account each one is, and what needs a person to look at. */
 function Bamboo() {
   const [b, setB] = useState<Awaited<ReturnType<typeof api.admin.bamboo>> | null>(null);
   const [result, setResult] = useState('');
+  const [show, setShow] = useState<'todo' | 'current' | 'former' | 'all'>('todo');
+  const [q, setQ] = useState('');
+  const [pick, setPick] = useState<Record<string, string>>({});
   const load = () => api.admin.bamboo().then(setB).catch(e => setError(msg(e, 'BambooHR status could not be loaded.')));
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); }, []);
   if (!b) return error ? <p className="err" role="alert">{error}</p> : <p className="note">Loading…</p>;
+  const free = (b.directory ?? []).filter(d => !d.bamboo_id);
+  const byName = new Map<string, string>(); const dupes = new Set<string>();
+  for (const d of free) { const k = plainName(d.name); if (byName.has(k)) dupes.add(k); else byName.set(k, d.oid); }
+  const guess = (name: string) => { const k = plainName(name); return dupes.has(k) ? '' : byName.get(k) ?? ''; };
+  const current = b.people.filter(p => p.active), waiting = current.filter(p => !p.account);
+  const shown = (show === 'todo' ? waiting : show === 'current' ? current : show === 'former' ? b.people.filter(p => !p.active) : b.people)
+    .filter(p => !q.trim() || `${p.name} ${p.email ?? ''} ${p.title ?? ''} ${p.account?.email ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const tabs: [typeof show, string][] = [['todo', `To connect (${waiting.length})`], ['current', `Current staff (${current.length})`], ['former', `Former (${b.people.length - current.length})`], ['all', `Everyone (${b.people.length})`]];
   return (
     <>
-      <p className="note">BambooHR is the record for each person's title, department, location and manager. A sync copies those into the portal, matching people by work email. It never switches anyone off and never changes anything in BambooHR.</p>
+      <p className="note">BambooHR is the record for each person's title, department, location and manager. BambooHR accounts are opened with a personal email, so the portal cannot match them to Microsoft accounts by itself: an Admin connects each person once, below. After that every sync keeps them in step. A sync never switches anyone off and never changes anything in BambooHR.</p>
       <div className="card">
         <b>{b.connected ? 'Connected to BambooHR' : 'Not connected yet'}</b>
         {!b.connected && <p className="note">The BambooHR key has not been added to the portal's settings in Azure. Until it is, managers are set by hand under People, and approved timesheet adjustments are entered in BambooHR by hand.</p>}
-        {b.last_sync && <p className="note">Last sync {when(b.last_sync.at)}: {b.last_sync.detail.matched} matched, {b.last_sync.detail.updated} updated, {b.last_sync.detail.to_look_at} to look at.</p>}
+        {b.last_sync && <p className="note">Last sync {when(b.last_sync.at)}: {b.last_sync.detail.in_bamboohr} people in BambooHR, {b.last_sync.detail.matched} connected, {b.last_sync.detail.updated} updated.</p>}
         {b.connected && <button className="btn" disabled={busy} onClick={async () => { setResult(''); let r: Record<string, number> = {}; if (await save(async () => { r = await api.admin.bambooSync(); }, 'The sync did not finish. Try again.'))
-          setResult(`Done. ${r.in_bamboohr} people in BambooHR, ${r.matched} matched to portal accounts, ${r.updated} updated${r.failed ? `, ${r.failed} could not be saved` : ''}.`); }}>{busy ? 'Syncing…' : 'Sync now'}</button>}
+          setResult(`Done. ${r.in_bamboohr} people in BambooHR (${r.current} current), ${r.matched} connected to Microsoft accounts, ${r.updated} updated${r.failed ? `, ${r.failed} could not be saved` : ''}.`); }}>{busy ? 'Working…' : 'Sync now'}</button>}
         {result && <p className="note" role="status">{result}</p>}
         {error && <p className="err" role="alert">{error}</p>}
       </div>
+      {b.directory_problem && <p className="err" role="alert">{b.directory_problem}</p>}
+      {b.people.length === 0 ? (b.connected && <p className="note">Nobody has been brought over from BambooHR yet. Choose Sync now.</p>) : <>
+        <h2>People in BambooHR</h2>
+        <div className="chips" role="tablist" aria-label="Which people to show">
+          {tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={show === k} className={show === k ? 'chip on' : 'chip'} onClick={() => setShow(k)}>{label}</button>)}
+        </div>
+        <label className="field"><span>Find a person</span><input value={q} onChange={e => setQ(e.target.value)} placeholder="Name, email or title" /></label>
+        {shown.length === 0 && <p className="note">{show === 'todo' && !q.trim() ? 'Every current staff member is connected.' : 'Nobody matches.'}</p>}
+        <div className="list">{shown.map(p => {
+          const chosen = pick[p.bamboo_id] ?? guess(p.name);
+          return (
+            <div key={p.bamboo_id} className="row">
+              <div className="m">
+                <b>{p.name}{!p.active &&  <span className="pill">Former</span>}</b>
+                <small>{[p.title, p.department, p.location, p.email].filter(Boolean).join(' · ') || 'No job details in BambooHR'}</small>
+                {p.account
+                  ? <small>Connected to {p.account.name} ({p.account.email})</small>
+                  : b.directory && <label className="field"><span>Microsoft account for {p.name}</span>
+                      <select value={chosen} onChange={e => setPick({ ...pick, [p.bamboo_id]: e.target.value })}>
+                        <option value="">Choose an account</option>
+                        {free.map(d => <option key={d.oid} value={d.oid}>{d.name} ({d.email}){d.enabled ? '' : ', sign-in blocked'}</option>)}
+                      </select>
+                      {chosen && !pick[p.bamboo_id] && <small>Suggested because the names match. Check it before you connect.</small>}
+                    </label>}
+              </div>
+              {p.account
+                ? <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, null), 'That person could not be disconnected. Try again.')}>Disconnect</button>
+                : b.directory && <button className="btn" disabled={busy || !chosen} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, chosen), 'That person could not be connected. Try again.')}>Connect</button>}
+            </div>
+          );
+        })}</div>
+      </>}
       {b.issues.length > 0 && <>
         <h2>To look at</h2>
         <div className="list">{b.issues.map(i => (

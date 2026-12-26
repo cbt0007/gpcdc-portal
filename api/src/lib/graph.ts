@@ -124,3 +124,24 @@ export async function quota(): Promise<{ used: number; total: number; remaining:
 
 /** For tests. */
 export function resetTokenCache(): void { cached = undefined; }
+
+export interface DirectoryAccount { oid: string; email: string; name: string; enabled: boolean }
+
+/**
+ * Every member account in the organization's Microsoft directory, so an Admin can connect a BambooHR
+ * person to the right one. Needs the app permission User.Read.All; without it this throws a 403 GraphError.
+ */
+export async function directoryAccounts(): Promise<DirectoryAccount[]> {
+  const out: DirectoryAccount[] = [];
+  let url: string | undefined = `${GRAPH}/users?$select=id,displayName,mail,userPrincipalName,accountEnabled,userType&$top=999`;
+  for (let page = 0; url && page < 20; page++) {
+    const body: any = await (await call(url)).json();
+    for (const u of body.value ?? []) {
+      if (String(u.userType ?? 'Member') !== 'Member') continue;
+      const email = String(u.mail ?? u.userPrincipalName ?? '').toLowerCase();
+      if (u.id && email) out.push({ oid: String(u.id), email, name: String(u.displayName ?? email), enabled: u.accountEnabled !== false });
+    }
+    url = body['@odata.nextLink'];
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}

@@ -20,16 +20,16 @@ async function call(path: string, body: unknown): Promise<any> {
   return json;
 }
 
-export interface Employee { id: string; email: string; name: string; title: string | null; department: string | null; location: string | null; supervisorEmail: string | null; active: boolean }
+export interface Employee { id: string; email: string | null; name: string; title: string | null; department: string | null; location: string | null; supervisorId: string | null; active: boolean }
 const str = (v: unknown) => { const s = String(v ?? '').trim(); return s && s !== 'null' ? s : null; };
 
 /** Everyone in BambooHR, current and former, with the handful of fields the portal keeps in step. */
 export async function employees(): Promise<Employee[]> {
   const r = await call('/reports/custom?format=json&onlyCurrent=true', { title: 'Portal sync',
-    fields: ['displayName', 'firstName', 'lastName', 'workEmail', 'jobTitle', 'department', 'location', 'supervisorEmail', 'status'] });
+    fields: ['displayName', 'firstName', 'lastName', 'workEmail', 'homeEmail', 'jobTitle', 'department', 'location', 'supervisorEId', 'status'] });
   return (Array.isArray(r?.employees) ? r.employees : []).map((e: any): Employee => ({
-    id: String(e.id), email: (str(e.workEmail) ?? '').toLowerCase(), name: str(e.displayName) ?? [str(e.firstName), str(e.lastName)].filter(Boolean).join(' '),
-    title: str(e.jobTitle), department: str(e.department), location: str(e.location), supervisorEmail: str(e.supervisorEmail)?.toLowerCase() ?? null,
+    id: String(e.id), email: (str(e.workEmail) ?? str(e.homeEmail))?.toLowerCase() ?? null, name: str(e.displayName) ?? ([str(e.firstName), str(e.lastName)].filter(Boolean).join(' ') || `Employee ${e.id}`),
+    title: str(e.jobTitle), department: str(e.department), location: str(e.location), supervisorId: str(e.supervisorEId),
     active: String(e.status ?? '').toLowerCase() !== 'inactive' }));
 }
 
@@ -69,22 +69,25 @@ export interface SyncPlan { updates: { id: string; change: Record<string, unknow
 
 /**
  * Works out what a sync would change, without changing anything. BambooHR owns title, department,
- * location and manager. People are matched by work email. Nobody is ever switched off by a sync:
- * someone who has left BambooHR is listed for an Admin to deal with.
+ * location and manager. BambooHR accounts are opened with a personal email, so nobody is matched by
+ * email: an Admin connects each portal account to its BambooHR person once, and only connected
+ * people are synced. Nobody is ever switched off by a sync: someone who has left BambooHR is
+ * listed for an Admin to deal with.
  */
 export function planSync(staff: PortalPerson[], emps: Employee[]): SyncPlan {
-  const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e])), portalByEmail = new Map(staff.map(s => [s.email.toLowerCase(), s]));
+  const byId = new Map(emps.map(e => [e.id, e])), portalByBamboo = new Map(staff.filter(s => s.bamboo_id).map(s => [s.bamboo_id as string, s]));
   const plan: SyncPlan = { updates: [], issues: [], matched: 0 };
   for (const p of staff) {
-    const e = byEmail.get(p.email.toLowerCase());
-    if (!e) { if (p.active) plan.issues.push({ kind: 'not_in_bamboohr', user_id: p.id, detail: { email: p.email } }); continue; }
+    if (!p.bamboo_id) { if (p.active) plan.issues.push({ kind: 'not_connected', user_id: p.id, detail: { email: p.email } }); continue; }
+    const e = byId.get(p.bamboo_id);
+    if (!e) { plan.issues.push({ kind: 'gone_from_bamboohr', user_id: p.id, detail: { email: p.email } }); continue; }
     plan.matched++;
-    const boss = e.supervisorEmail ? portalByEmail.get(e.supervisorEmail) : undefined;
-    const want: Record<string, unknown> = { bamboo_id: e.id, title: e.title, department: e.department, location: e.location };
-    // A manager who has not signed in to the portal yet cannot be linked. Keep whatever is set until they do.
+    const boss = e.supervisorId ? portalByBamboo.get(e.supervisorId) : undefined;
+    const want: Record<string, unknown> = { title: e.title, department: e.department, location: e.location };
+    // A manager who is not connected yet cannot be linked. Keep whatever is set until they are.
     // A blank supervisor in BambooHR never clears a manager set in the portal: only a named one replaces it.
     if (boss && boss.id !== p.id) want.manager_id = boss.id;
-    else if (e.supervisorEmail && !boss) plan.issues.push({ kind: 'manager_not_in_portal', user_id: p.id, detail: { email: p.email, manager: e.supervisorEmail } });
+    else if (e.supervisorId && !boss) plan.issues.push({ kind: 'manager_not_connected', user_id: p.id, detail: { email: p.email, manager: byId.get(e.supervisorId)?.name ?? 'someone no longer in BambooHR' } });
     const change = Object.fromEntries(Object.entries(want).filter(([k, v]) => (p as any)[k] !== v));
     if (Object.keys(change).length) plan.updates.push({ id: p.id, change });
     if (!e.active && p.active) plan.issues.push({ kind: 'left_bamboohr', user_id: p.id, detail: { email: p.email } });

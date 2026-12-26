@@ -1,10 +1,11 @@
-import { app } from '@azure/functions';
+import { app, InvocationContext } from '@azure/functions';
 import { HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
 import { cleanFields, cleanSteps, lockedKeys } from '../lib/forms';
 import { readJson, secured } from '../lib/http';
 import { cleanSettings } from '../lib/branding';
 import * as bamboo from '../lib/bamboo';
+import * as graph from '../lib/graph';
 
 // Admin, Forms: who can send each form and the steps it goes through.
 
@@ -141,29 +142,86 @@ app.http('admin-settings-update', { methods: ['PATCH'], authLevel: 'anonymous', 
 
 // ---------------------------------------------------------------- BambooHR
 
-// GET /api/admin/bamboohr: is it connected, when did it last sync, and what is still unresolved.
-app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/bamboohr', handler: secured(async (_req, user) => {
+// GET /api/manage/bamboohr: is it connected, when did it last sync, everyone BambooHR holds and who each is connected to,
+// the Microsoft accounts an Admin can connect them to, and what is still unresolved.
+app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/bamboohr', handler: secured(async (_req, user, ctx) => {
   admin(user);
   const last = got(await db().from('audit_log').select('at, detail').eq('action', 'bamboohr.sync').order('at', { ascending: false }).limit(1));
   const issues = got(await db().from('sync_issues').select('id, kind, detail, found_at, users(display_name)').is('resolved_at', null).order('found_at', { ascending: false }).limit(100));
-  return { connected: bamboo.ready(), last_sync: last[0] ?? null, issues: issues.map((i: any) => ({ id: i.id, kind: i.kind, name: i.users?.display_name ?? i.detail?.email ?? null, detail: i.detail, found_at: i.found_at })) };
+  const people = got(await db().from('bamboo_people').select('bamboo_id, name, email, title, department, location, active').order('name').limit(2000));
+  const staff = got(await db().from('users').select('id, email, display_name, entra_oid, bamboo_id').eq('kind', 'staff'));
+  const linked = new Map<string, any>(staff.filter((s: any) => s.bamboo_id).map((s: any) => [s.bamboo_id, s]));
+  let directory: graph.DirectoryAccount[] | null = null, directory_problem: string | null = null;
+  try { directory = await graph.directoryAccounts(); }
+  catch (e) { ctx.error(e); directory_problem = e instanceof graph.GraphError && e.status === 403
+    ? 'The portal is not allowed to read the list of Microsoft accounts yet. The GPCDC Portal app needs the User.Read.All permission.'
+    : 'The list of Microsoft accounts could not be read. Try again in a minute.'; }
+  const taken = new Map<string, string>(staff.filter((s: any) => s.bamboo_id && s.entra_oid).map((s: any) => [String(s.entra_oid).toLowerCase(), s.bamboo_id]));
+  return { connected: bamboo.ready(), last_sync: last[0] ?? null,
+    issues: issues.map((i: any) => ({ id: i.id, kind: i.kind, name: i.users?.display_name ?? i.detail?.email ?? null, detail: i.detail, found_at: i.found_at })),
+    people: people.map((p: any) => { const u = linked.get(p.bamboo_id); return { ...p, account: u ? { name: u.display_name, email: u.email } : null }; }),
+    directory: directory?.map(d => ({ ...d, bamboo_id: taken.get(d.oid.toLowerCase()) ?? null })) ?? null, directory_problem };
 }) });
 
-// POST /api/admin/bamboohr/sync: bring title, department, location and manager across from BambooHR. Nobody is switched off by this.
+async function runSync(user: PortalUser, ctx: InvocationContext, emps: bamboo.Employee[]) {
+  const staff = got(await db().from('users').select('id, email, active, bamboo_id, title, department, location, manager_id').eq('kind', 'staff'));
+  const plan = bamboo.planSync(staff, emps);
+  let failed = 0;
+  for (const u of plan.updates) { const r = await db().from('users').update(u.change).eq('id', u.id); if (r.error) { failed++; ctx.error(r.error); } }
+  // The list of things for an Admin to look at is rebuilt each time, so fixed ones drop off by themselves.
+  await db().from('sync_issues').update({ resolved_at: new Date().toISOString() }).is('resolved_at', null).in('kind', ['not_in_bamboohr', 'manager_not_in_portal', 'left_bamboohr', 'not_connected', 'gone_from_bamboohr', 'manager_not_connected']);
+  if (plan.issues.length) got(await db().from('sync_issues').insert(plan.issues));
+  return { plan, failed };
+}
+
+// POST /api/manage/bamboohr/sync: bring everyone across from BambooHR, then update title, department, location and manager
+// for the people an Admin has connected. Nobody is switched off by this.
 app.http('admin-bamboo-sync', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/sync', handler: secured(async (_req, user, ctx) => {
   admin(user);
   if (!bamboo.ready()) throw new HttpError(503, 'BambooHR has not been connected yet. The BambooHR key goes in the portal\'s settings in Azure.');
   let emps: bamboo.Employee[];
   try { emps = await bamboo.employees(); }
   catch (e) { ctx.error(e); throw new HttpError(502, e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR did not answer. Try again in a minute.'); }
-  const staff = got(await db().from('users').select('id, email, active, bamboo_id, title, department, location, manager_id').eq('kind', 'staff'));
-  const plan = bamboo.planSync(staff, emps);
-  let failed = 0;
-  for (const u of plan.updates) { const r = await db().from('users').update(u.change).eq('id', u.id); if (r.error) { failed++; ctx.error(r.error); } }
-  // The list of things for an Admin to look at is rebuilt each time, so fixed ones drop off by themselves.
-  await db().from('sync_issues').update({ resolved_at: new Date().toISOString() }).is('resolved_at', null).in('kind', ['not_in_bamboohr', 'manager_not_in_portal', 'left_bamboohr']);
-  if (plan.issues.length) got(await db().from('sync_issues').insert(plan.issues));
-  const summary = { in_bamboohr: emps.length, matched: plan.matched, updated: plan.updates.length - failed, failed, to_look_at: plan.issues.length };
+  const now = new Date().toISOString();
+  for (let i = 0; i < emps.length; i += 200) got(await db().from('bamboo_people').upsert(emps.slice(i, i + 200).map(e => ({
+    bamboo_id: e.id, name: e.name, email: e.email, title: e.title, department: e.department, location: e.location, supervisor_bamboo_id: e.supervisorId, active: e.active, synced_at: now })), { onConflict: 'bamboo_id' }));
+  const { plan, failed } = await runSync(user, ctx, emps);
+  const summary = { in_bamboohr: emps.length, current: emps.filter(e => e.active).length, matched: plan.matched, updated: plan.updates.length - failed, failed, to_look_at: plan.issues.length };
   await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.sync', entity: 'bamboohr', entity_id: null, detail: summary });
   return summary;
+}) });
+
+// PUT /api/manage/bamboohr/people/{bambooId}/account: connect a BambooHR person to a Microsoft account, or disconnect them ({ oid: null }).
+// The Microsoft account does not need to have opened the portal yet: its portal account is made here as a Viewer.
+app.http('admin-bamboo-connect', { methods: ['PUT'], authLevel: 'anonymous', route: 'manage/bamboohr/people/{bambooId}/account', handler: secured(async (req, user, ctx) => {
+  admin(user);
+  const bambooId = String(req.params.bambooId ?? '');
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(bambooId)) throw new HttpError(404, 'Not found.');
+  const person = got(await db().from('bamboo_people').select('bamboo_id, name').eq('bamboo_id', bambooId).maybeSingle());
+  if (!person) throw new HttpError(404, 'That person is not in the list from BambooHR. Run a sync and try again.');
+  const body = await readJson<{ oid?: string | null }>(req);
+  const current = got(await db().from('users').select('id, display_name').eq('bamboo_id', bambooId).maybeSingle());
+  if (body.oid == null) {
+    if (current) { got(await db().from('users').update({ bamboo_id: null }).eq('id', current.id));
+      await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.disconnect', entity: 'user', entity_id: current.id, detail: { bamboo_id: bambooId, bamboo_name: person.name } }); }
+    return { ok: true };
+  }
+  const oid = String(body.oid).toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(oid)) throw new HttpError(400, 'Choose a Microsoft account from the list.');
+  let directory: graph.DirectoryAccount[];
+  try { directory = await graph.directoryAccounts(); } catch (e) { ctx.error(e); throw new HttpError(502, 'The list of Microsoft accounts could not be read. Try again in a minute.'); }
+  const acct = directory.find(d => d.oid.toLowerCase() === oid);
+  if (!acct) throw new HttpError(400, 'That Microsoft account is not in the organization\'s directory.');
+  let target = got(await db().from('users').select('id, kind, bamboo_id, display_name').eq('entra_oid', oid).maybeSingle())
+    ?? got(await db().from('users').select('id, kind, bamboo_id, display_name').eq('email', acct.email).maybeSingle());
+  if (target && target.kind !== 'staff') throw new HttpError(409, 'That email belongs to an outside account in the portal, so it cannot be connected to BambooHR.');
+  if (target?.bamboo_id && target.bamboo_id !== bambooId) throw new HttpError(409, `${target.display_name} is already connected to someone else in BambooHR. Disconnect that one first.`);
+  if (current && current.id !== target?.id) got(await db().from('users').update({ bamboo_id: null }).eq('id', current.id));
+  if (target) got(await db().from('users').update({ bamboo_id: bambooId, entra_oid: oid }).eq('id', target.id));
+  else target = got(await db().from('users').insert({ kind: 'staff', email: acct.email, entra_oid: oid, display_name: acct.name, role: 'viewer', bamboo_id: bambooId }).select('id, kind, bamboo_id, display_name').single());
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.connect', entity: 'user', entity_id: target.id, detail: { bamboo_id: bambooId, bamboo_name: person.name, account: acct.email } });
+  // Bring this person's job details across straight away, from the list the last sync saved.
+  const saved = got(await db().from('bamboo_people').select('bamboo_id, name, email, title, department, location, supervisor_bamboo_id, active').limit(2000));
+  await runSync(user, ctx, saved.map((p: any): bamboo.Employee => ({ id: p.bamboo_id, email: p.email, name: p.name, title: p.title, department: p.department, location: p.location, supervisorId: p.supervisor_bamboo_id, active: p.active })));
+  return { ok: true };
 }) });

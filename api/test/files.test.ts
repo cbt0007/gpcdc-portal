@@ -316,24 +316,28 @@ test('BambooHR: clock entries, the sync plan, and what is sent', async () => {
   assert.throws(() => b.clockEntries('abc', '2026-12-03T08:00', '2026-12-03T09:00', 'n'), /could not be read/);
   assert.match(b.reason(new b.BambooError(409, 'x')), /overlaps/); assert.match(b.reason(new b.BambooError(401, 'x')), /key/); assert.match(b.reason(new b.BambooError(503, 'x')), /did not answer/);
 
+  // BambooHR holds personal emails, so nothing is matched by email: only people an Admin has connected (bamboo_id) are synced.
   const P = (id: string, email: string, more = {}) => ({ id, email, active: true, bamboo_id: null, title: null, department: null, location: null, manager_id: null, ...more });
-  const E = (id: string, email: string, more = {}) => ({ id, email, name: email, title: 'Teacher', department: 'Center', location: 'Opelika', supervisorEmail: null, active: true, ...more });
+  const E = (id: string, more = {}) => ({ id, email: `home${id}@gmail.example`, name: `Person ${id}`, title: 'Teacher', department: 'Center', location: 'Opelika', supervisorId: null, active: true, ...more });
   const plan = b.planSync(
-    [P('a', 'Ann@x.org'), P('s', 'sam@x.org', { manager_id: 'old', title: 'Teacher', department: 'Center', location: 'Opelika', bamboo_id: '2' }), P('n', 'new@x.org', { manager_id: 'a' }), P('g', 'gone@x.org'), P('x', 'contractor@x.org'), P('off', 'off@x.org', { active: false })],
-    [E('1', 'ann@x.org', { title: 'Director' }), E('2', 'sam@x.org', { supervisorEmail: 'ann@x.org' }), E('3', 'new@x.org', { supervisorEmail: 'boss@x.org' }), E('4', 'gone@x.org', { active: false }), E('5', 'nobody@x.org'), E('6', '')]);
+    [P('a', 'ann@x.org', { bamboo_id: '1' }), P('s', 'sam@x.org', { bamboo_id: '2', manager_id: 'old', title: 'Teacher', department: 'Center', location: 'Opelika' }), P('n', 'new@x.org', { bamboo_id: '3', manager_id: 'a' }),
+     P('g', 'gone@x.org', { bamboo_id: '4' }), P('x', 'home5@gmail.example'), P('off', 'off@x.org', { active: false }), P('m', 'missing@x.org', { bamboo_id: '99' })],
+    [E('1', { title: 'Director' }), E('2', { supervisorId: '1' }), E('3', { supervisorId: '7' }), E('4', { active: false }), E('5'), E('7', { name: 'Boss B' })]);
   assert.equal(plan.matched, 4);
-  assert.deepEqual(plan.updates.find(u => u.id === 'a')!.change, { bamboo_id: '1', title: 'Director', department: 'Center', location: 'Opelika' });
-  assert.deepEqual(plan.updates.find(u => u.id === 's')!.change, { manager_id: 'a' }, 'only what differs is written; the manager comes from BambooHR');
-  assert.equal('manager_id' in plan.updates.find(u => u.id === 'n')!.change, false, 'a manager who is not in the portal yet leaves the current one alone');
+  assert.deepEqual(plan.updates.find(u => u.id === 'a')!.change, { title: 'Director', department: 'Center', location: 'Opelika' });
+  assert.deepEqual(plan.updates.find(u => u.id === 's')!.change, { manager_id: 'a' }, 'only what differs is written; the manager is the supervisor\'s connected account');
+  assert.equal('manager_id' in plan.updates.find(u => u.id === 'n')!.change, false, 'a manager who is not connected yet leaves the current one alone');
   assert.equal('active' in plan.updates.find(u => u.id === 'g')!.change, false, 'a sync never switches anyone off');
-  assert.deepEqual(plan.issues.map(i => `${i.kind}:${i.user_id}`).sort(), ['left_bamboohr:g', 'manager_not_in_portal:n', 'not_in_bamboohr:x']);
+  assert.equal(plan.updates.some(u => u.id === 'x'), false, 'an account with the same email as a BambooHR record is still not matched until an Admin connects it');
+  assert.equal(plan.issues.find(i => i.kind === 'manager_not_connected')!.detail.manager, 'Boss B');
+  assert.deepEqual(plan.issues.map(i => `${i.kind}:${i.user_id}`).sort(), ['gone_from_bamboohr:m', 'left_bamboohr:g', 'manager_not_connected:n', 'not_connected:x']);
 
   Object.assign(process.env, { BAMBOOHR_SUBDOMAIN: 'gpcdc', BAMBOOHR_API_KEY: 'k3y' });
   const seen: any[] = [];
   globalThis.fetch = (async (url: any, init: any) => { seen.push({ url: String(url), auth: init.headers.Authorization, body: JSON.parse(init.body) });
-    return String(url).includes('/reports/custom') ? new Response(JSON.stringify({ employees: [{ id: 9, displayName: 'Ann T', workEmail: 'ANN@x.org', jobTitle: 'Director', department: null, location: '', supervisorEmail: null, status: 'Inactive' }] }))
+    return String(url).includes('/reports/custom') ? new Response(JSON.stringify({ employees: [{ id: 9, displayName: 'Ann T', homeEmail: 'ANN@gmail.example', jobTitle: 'Director', department: null, location: '', supervisorEId: 4, status: 'Inactive' }] }))
       : new Response(JSON.stringify({ detail: 'Conflicting entries exist', fields: { 'entries[0]': 'Conflicting entry exists' } }), { status: 409 }); }) as typeof fetch;
-  assert.deepEqual(await b.employees(), [{ id: '9', email: 'ann@x.org', name: 'Ann T', title: 'Director', department: null, location: null, supervisorEmail: null, active: false }]);
+  assert.deepEqual(await b.employees(), [{ id: '9', email: 'ann@gmail.example', name: 'Ann T', title: 'Director', department: null, location: null, supervisorId: '4', active: false }]);
   await assert.rejects(b.postClockEntries(b.clockEntries('9', '2026-12-03T08:00', '2026-12-03T09:00', 'n')), (e: any) => e.status === 409);
   assert.equal(seen[0].url, 'https://gpcdc.bamboohr.com/api/v1/reports/custom?format=json&onlyCurrent=true'); assert.equal(seen[1].url, 'https://gpcdc.bamboohr.com/api/v1/time_tracking/clock_entries/store');
   assert.equal(seen[0].auth, `Basic ${Buffer.from('k3y:x').toString('base64')}`); assert.deepEqual(seen[1].body.entries[0], { employeeId: 9, date: '2026-12-03', start: '08:00', end: '09:00', note: 'n' });

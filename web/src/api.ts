@@ -168,8 +168,9 @@ export const api = {
     addListItem: (key: string, label: string) => call<{ id: string }>(`manage/lists/${key}/items`, { method: 'POST', body: JSON.stringify({ label }) }),
     updateListItem: (id: string, change: { label?: string; active?: boolean; owner_id?: string | null }) => call<{ ok: true }>(`manage/list-items/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     activity: () => call<{ activity: Activity[] }>('manage/activity'),
-    bamboo: () => call<{ connected: boolean; last_sync: { at: string; detail: Record<string, number> } | null; issues: { id: string; kind: string; name: string | null; detail: Record<string, string>; found_at: string }[] }>('manage/bamboohr'),
+    bamboo: () => call<BambooStatus>('manage/bamboohr'),
     bambooSync: () => call<Record<string, number>>('manage/bamboohr/sync', { method: 'POST' }),
+    bambooConnect: (bambooId: string, oid: string | null) => call<{ ok: true }>(`manage/bamboohr/people/${encodeURIComponent(bambooId)}/account`, { method: 'PUT', body: JSON.stringify({ oid }) }),
     settings: () => call<OrgSettings>('manage/settings'),
     saveSettings: (change: Partial<OrgSettings>) => call<{ ok: true }>('manage/settings', { method: 'PATCH', body: JSON.stringify(change) }),
     processes: () => call<{ processes: AdminProcess[]; lists: { key: string; name: string }[] }>('manage/processes'),
@@ -213,3 +214,11 @@ export const api = {
   },
   storage: () => call<{ used_bytes: number; total_bytes: number; percent_used: number; warn_at_percent: number; warning: boolean }>('storage'),
 };
+
+export interface BambooPerson { bamboo_id: string; name: string; email: string | null; title: string | null; department: string | null; location: string | null; active: boolean; account: { name: string; email: string } | null }
+export interface DirectoryAccount { oid: string; email: string; name: string; enabled: boolean; bamboo_id: string | null }
+export interface BambooStatus {
+  connected: boolean; last_sync: { at: string; detail: Record<string, number> } | null;
+  issues: { id: string; kind: string; name: string | null; detail: Record<string, string>; found_at: string }[];
+  people: BambooPerson[]; directory: DirectoryAccount[] | null; directory_problem: string | null;
+}
