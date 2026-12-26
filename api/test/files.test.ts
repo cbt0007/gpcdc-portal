@@ -332,12 +332,18 @@ test('BambooHR: clock entries, the sync plan, and what is sent', async () => {
   assert.equal(plan.issues.find(i => i.kind === 'manager_not_connected')!.detail.manager, 'Boss B');
   assert.deepEqual(plan.issues.map(i => `${i.kind}:${i.user_id}`).sort(), ['gone_from_bamboohr:m', 'left_bamboohr:g', 'manager_not_connected:n', 'not_connected:x']);
 
+  // The Microsoft address is initials plus the employee number, padded to four digits.
+  assert.equal(b.suggestedAddress({ firstName: 'Christopher', middleName: 'B', lastName: 'Turner', employeeNumber: '7' }, 'x.org'), 'cbt0007@x.org');
+  assert.equal(b.suggestedAddress({ firstName: 'Ann', middleName: null, lastName: "O'Neal", employeeNumber: '745' }, 'x.org'), 'ao0745@x.org');
+  assert.equal(b.suggestedAddress({ firstName: 'Ann', lastName: 'Lee', employeeNumber: null }, 'x.org'), null, 'no employee number, no suggestion');
+  assert.equal(b.suggestedAddress({ firstName: null, lastName: 'Lee', employeeNumber: '5' }, 'x.org'), null);
+
   Object.assign(process.env, { BAMBOOHR_SUBDOMAIN: 'gpcdc', BAMBOOHR_API_KEY: 'k3y' });
   const seen: any[] = [];
   globalThis.fetch = (async (url: any, init: any) => { seen.push({ url: String(url), auth: init.headers.Authorization, body: JSON.parse(init.body) });
     return String(url).includes('/reports/custom') ? new Response(JSON.stringify({ employees: [{ id: 9, displayName: 'Ann T', homeEmail: 'ANN@gmail.example', jobTitle: 'Director', department: null, location: '', supervisorEId: 4, status: 'Inactive' }] }))
       : new Response(JSON.stringify({ detail: 'Conflicting entries exist', fields: { 'entries[0]': 'Conflicting entry exists' } }), { status: 409 }); }) as typeof fetch;
-  assert.deepEqual(await b.employees(), [{ id: '9', email: 'ann@gmail.example', name: 'Ann T', title: 'Director', department: null, location: null, supervisorId: '4', active: false }]);
+  assert.deepEqual(await b.employees(), [{ id: '9', email: 'ann@gmail.example', name: 'Ann T', title: 'Director', department: null, location: null, supervisorId: '4', active: false, firstName: null, middleName: null, lastName: null, employeeNumber: null }]);
   await assert.rejects(b.postClockEntries(b.clockEntries('9', '2026-12-03T08:00', '2026-12-03T09:00', 'n')), (e: any) => e.status === 409);
   assert.equal(seen[0].url, 'https://gpcdc.bamboohr.com/api/v1/reports/custom?format=json&onlyCurrent=true'); assert.equal(seen[1].url, 'https://gpcdc.bamboohr.com/api/v1/time_tracking/clock_entries/store');
   assert.equal(seen[0].auth, `Basic ${Buffer.from('k3y:x').toString('base64')}`); assert.deepEqual(seen[1].body.entries[0], { employeeId: 9, date: '2026-12-03', start: '08:00', end: '09:00', note: 'n' });
@@ -364,4 +370,17 @@ test('PDF copy of a request: always makes a valid file, whatever was typed', asy
   const back = await PDFDocument.load(bytes);
   assert.ok(back.getPageCount() >= 3, 'long requests run onto more pages instead of off the bottom'); assert.equal(back.getTitle(), 'EXP-1 Daily Expense Report');
   assert.deepEqual(back.getPage(0).getSize(), { width: 612, height: 792 });   // 8.5 x 11 in
+});
+
+test('temporary passwords meet Microsoft\'s rules and differ each time', async () => {
+  const g = await import('../src/lib/graph');
+  const seen = new Set<string>();
+  for (let i = 0; i < 200; i++) {
+    const p = g.tempPassword();
+    assert.equal(p.length, 16);
+    assert.match(p, /[A-Z]/); assert.match(p, /[a-z]/); assert.match(p, /[0-9]/); assert.match(p, /[!#%+\-=?]/);
+    assert.doesNotMatch(p, /[O0Il1o]/, 'no look-alike characters');
+    seen.add(p);
+  }
+  assert.equal(seen.size, 200);
 });

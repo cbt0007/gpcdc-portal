@@ -125,7 +125,7 @@ export async function quota(): Promise<{ used: number; total: number; remaining:
 /** For tests. */
 export function resetTokenCache(): void { cached = undefined; }
 
-export interface DirectoryAccount { oid: string; email: string; name: string; enabled: boolean }
+export interface DirectoryAccount { oid: string; email: string; name: string; enabled: boolean; licensed: boolean }
 
 /**
  * Every member account in the organization's Microsoft directory, so an Admin can connect a BambooHR
@@ -133,15 +133,63 @@ export interface DirectoryAccount { oid: string; email: string; name: string; en
  */
 export async function directoryAccounts(): Promise<DirectoryAccount[]> {
   const out: DirectoryAccount[] = [];
-  let url: string | undefined = `${GRAPH}/users?$select=id,displayName,mail,userPrincipalName,accountEnabled,userType&$top=999`;
+  let url: string | undefined = `${GRAPH}/users?$select=id,displayName,mail,userPrincipalName,accountEnabled,userType,assignedLicenses&$top=999`;
   for (let page = 0; url && page < 20; page++) {
     const body: any = await (await call(url)).json();
     for (const u of body.value ?? []) {
       if (String(u.userType ?? 'Member') !== 'Member') continue;
       const email = String(u.mail ?? u.userPrincipalName ?? '').toLowerCase();
-      if (u.id && email) out.push({ oid: String(u.id), email, name: String(u.displayName ?? email), enabled: u.accountEnabled !== false });
+      if (u.id && email) out.push({ oid: String(u.id), email, name: String(u.displayName ?? email), enabled: u.accountEnabled !== false, licensed: Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0 });
     }
     url = body['@odata.nextLink'];
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---- Creating and closing Microsoft accounts. These need the app permissions User.ReadWrite.All and LicenseAssignment.ReadWrite.All.
+
+/** A temporary password Microsoft will accept: 16 characters with capitals, small letters, digits and a symbol, and no look-alike characters. */
+export function tempPassword(random: (n: number) => Uint8Array = n => crypto.getRandomValues(new Uint8Array(n))): string {
+  const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789', '!#%+-=?'];
+  const all = sets.join(''), bytes = random(32);
+  const pick = (set: string, i: number) => set[bytes[i] % set.length];
+  const chars = [...sets.map((set, i) => pick(set, i)), ...Array.from({ length: 12 }, (_, i) => pick(all, i + 4))];
+  for (let i = chars.length - 1; i > 0; i--) { const j = bytes[16 + i] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  return chars.join('');
+}
+
+/** Creates a Microsoft account that must change its password at first sign-in. Returns the new account's id and the temporary password, which is not kept anywhere. */
+export async function createAccount(a: { address: string; name: string; firstName?: string | null; lastName?: string | null; employeeNumber?: string | null }): Promise<{ oid: string; password: string }> {
+  const password = tempPassword();
+  const res = await call(`${GRAPH}/users`, { method: 'POST', headers: json, body: JSON.stringify({
+    accountEnabled: true, displayName: a.name, mailNickname: a.address.split('@')[0], userPrincipalName: a.address, usageLocation: 'US',
+    ...(a.firstName ? { givenName: a.firstName } : {}), ...(a.lastName ? { surname: a.lastName } : {}), ...(a.employeeNumber ? { employeeId: a.employeeNumber } : {}),
+    passwordProfile: { forceChangePasswordNextSignIn: true, password } }) });
+  if (!res.ok) throw new GraphError(res.status, 'conflict', 'That address is already in use.');
+  const body: any = await res.json();
+  return { oid: String(body.id), password };
+}
+
+/** Gives the account the organization's standard license. The license is named by GRAPH_LICENSE_SKU (Microsoft's part number); Business Basic is O365_BUSINESS_ESSENTIALS. */
+export async function assignStandardLicense(oid: string): Promise<void> {
+  const want = (process.env.GRAPH_LICENSE_SKU || 'O365_BUSINESS_ESSENTIALS').toUpperCase();
+  const skus: any[] = (await (await call(`${GRAPH}/subscribedSkus`)).json()).value ?? [];
+  const sku = skus.find(s => String(s.skuPartNumber).toUpperCase() === want);
+  if (!sku) throw new GraphError(404, 'no_sku', `The organization has no ${want} license. It has: ${skus.map(s => s.skuPartNumber).join(', ') || 'none'}.`);
+  if (Number(sku.prepaidUnits?.enabled ?? 0) - Number(sku.consumedUnits ?? 0) <= 0) throw new GraphError(409, 'no_seat', 'Every license of that kind is in use. Free one up or buy another, then assign it in the Microsoft admin center.');
+  await call(`${GRAPH}/users/${oid}/assignLicense`, { method: 'POST', headers: json, body: JSON.stringify({ addLicenses: [{ skuId: sku.skuId }], removeLicenses: [] }) });
+}
+
+/** Blocks sign-in and signs the person out everywhere. Mail and files are left exactly as they are. */
+export async function blockSignIn(oid: string): Promise<void> {
+  await call(`${GRAPH}/users/${oid}`, { method: 'PATCH', headers: json, body: JSON.stringify({ accountEnabled: false }) });
+  try { await call(`${GRAPH}/users/${oid}/revokeSignInSessions`, { method: 'POST' }); } catch { /* blocked is what matters; open sessions end by themselves within the hour */ }
+}
+
+/** Takes every license off the account. Only do this after the mailbox has been converted to shared: Microsoft deletes an unlicensed user mailbox after 30 days. */
+export async function removeLicenses(oid: string): Promise<number> {
+  const u: any = await (await call(`${GRAPH}/users/${oid}?$select=assignedLicenses`)).json();
+  const ids: string[] = (u.assignedLicenses ?? []).map((l: any) => l.skuId);
+  if (ids.length) await call(`${GRAPH}/users/${oid}/assignLicense`, { method: 'POST', headers: json, body: JSON.stringify({ addLicenses: [], removeLicenses: ids }) });
+  return ids.length;
 }

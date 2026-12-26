@@ -6,6 +6,7 @@ import { readJson, secured } from '../lib/http';
 import { cleanSettings } from '../lib/branding';
 import * as bamboo from '../lib/bamboo';
 import * as graph from '../lib/graph';
+import { notify } from '../lib/notify';
 
 // Admin, Forms: who can send each form and the steps it goes through.
 
@@ -148,7 +149,8 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'man
   admin(user);
   const last = got(await db().from('audit_log').select('at, detail').eq('action', 'bamboohr.sync').order('at', { ascending: false }).limit(1));
   const issues = got(await db().from('sync_issues').select('id, kind, detail, found_at, users(display_name)').is('resolved_at', null).order('found_at', { ascending: false }).limit(100));
-  const people = got(await db().from('bamboo_people').select('bamboo_id, name, email, title, department, location, active').order('name').limit(2000));
+  const people = got(await db().from('bamboo_people').select('bamboo_id, name, email, title, department, location, active, first_name, middle_name, last_name, employee_number').order('name').limit(2000));
+  const domain = user.email.split('@')[1] ?? '';
   const staff = got(await db().from('users').select('id, email, display_name, entra_oid, bamboo_id').eq('kind', 'staff'));
   const linked = new Map<string, any>(staff.filter((s: any) => s.bamboo_id).map((s: any) => [s.bamboo_id, s]));
   let directory: graph.DirectoryAccount[] | null = null, directory_problem: string | null = null;
@@ -159,7 +161,12 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'man
   const taken = new Map<string, string>(staff.filter((s: any) => s.bamboo_id && s.entra_oid).map((s: any) => [String(s.entra_oid).toLowerCase(), s.bamboo_id]));
   return { connected: bamboo.ready(), last_sync: last[0] ?? null,
     issues: issues.map((i: any) => ({ id: i.id, kind: i.kind, name: i.users?.display_name ?? i.detail?.email ?? null, detail: i.detail, found_at: i.found_at })),
-    people: people.map((p: any) => { const u = linked.get(p.bamboo_id); return { ...p, account: u ? { name: u.display_name, email: u.email } : null }; }),
+    people: people.map((p: any) => {
+      const u = linked.get(p.bamboo_id), d = u?.entra_oid ? directory?.find(x => x.oid.toLowerCase() === String(u.entra_oid).toLowerCase()) : undefined;
+      return { bamboo_id: p.bamboo_id, name: p.name, email: p.email, title: p.title, department: p.department, location: p.location, active: p.active, employee_number: p.employee_number,
+        suggested_address: bamboo.suggestedAddress({ firstName: p.first_name, middleName: p.middle_name, lastName: p.last_name, employeeNumber: p.employee_number }, domain),
+        account: u ? { name: u.display_name, email: u.email, enabled: d ? d.enabled : null, licensed: d ? d.licensed : null, is_you: u.id === user.id } : null };
+    }),
     directory: directory?.map(d => ({ ...d, bamboo_id: taken.get(d.oid.toLowerCase()) ?? null })) ?? null, directory_problem };
 }) });
 
@@ -184,7 +191,8 @@ app.http('admin-bamboo-sync', { methods: ['POST'], authLevel: 'anonymous', route
   catch (e) { ctx.error(e); throw new HttpError(502, e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR did not answer. Try again in a minute.'); }
   const now = new Date().toISOString();
   for (let i = 0; i < emps.length; i += 200) got(await db().from('bamboo_people').upsert(emps.slice(i, i + 200).map(e => ({
-    bamboo_id: e.id, name: e.name, email: e.email, title: e.title, department: e.department, location: e.location, supervisor_bamboo_id: e.supervisorId, active: e.active, synced_at: now })), { onConflict: 'bamboo_id' }));
+    bamboo_id: e.id, name: e.name, email: e.email, title: e.title, department: e.department, location: e.location, supervisor_bamboo_id: e.supervisorId, active: e.active, synced_at: now,
+    first_name: e.firstName ?? null, middle_name: e.middleName ?? null, last_name: e.lastName ?? null, employee_number: e.employeeNumber ?? null })), { onConflict: 'bamboo_id' }));
   const { plan, failed } = await runSync(user, ctx, emps);
   const summary = { in_bamboohr: emps.length, current: emps.filter(e => e.active).length, matched: plan.matched, updated: plan.updates.length - failed, failed, to_look_at: plan.issues.length };
   await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.sync', entity: 'bamboohr', entity_id: null, detail: summary });
@@ -220,8 +228,80 @@ app.http('admin-bamboo-connect', { methods: ['PUT'], authLevel: 'anonymous', rou
   if (target) got(await db().from('users').update({ bamboo_id: bambooId, entra_oid: oid }).eq('id', target.id));
   else target = got(await db().from('users').insert({ kind: 'staff', email: acct.email, entra_oid: oid, display_name: acct.name, role: 'viewer', bamboo_id: bambooId }).select('id, kind, bamboo_id, display_name').single());
   await db().from('audit_log').insert({ actor_id: user.id, action: 'bamboohr.connect', entity: 'user', entity_id: target.id, detail: { bamboo_id: bambooId, bamboo_name: person.name, account: acct.email } });
-  // Bring this person's job details across straight away, from the list the last sync saved.
+  await syncFromSaved(user, ctx);
+  return { ok: true };
+}) });
+
+/** Brings job details across straight away, from the list the last sync saved. */
+async function syncFromSaved(user: PortalUser, ctx: InvocationContext) {
   const saved = got(await db().from('bamboo_people').select('bamboo_id, name, email, title, department, location, supervisor_bamboo_id, active').limit(2000));
   await runSync(user, ctx, saved.map((p: any): bamboo.Employee => ({ id: p.bamboo_id, email: p.email, name: p.name, title: p.title, department: p.department, location: p.location, supervisorId: p.supervisor_bamboo_id, active: p.active })));
+}
+const bambooParam = (v: string | undefined) => { if (!v || !/^[A-Za-z0-9_-]{1,40}$/.test(v)) throw new HttpError(404, 'Not found.'); return v; };
+const noStore = (jsonBody: unknown) => ({ status: 200, jsonBody, headers: { 'Cache-Control': 'no-store' } });
+const graphSays = (e: unknown, fallback: string) => e instanceof graph.GraphError && e.status === 403
+  ? 'The portal is not allowed to do this in Microsoft yet. The GPCDC Portal app needs the User.ReadWrite.All and LicenseAssignment.ReadWrite.All permissions.' : fallback;
+
+// POST /api/manage/bamboohr/people/{bambooId}/microsoft-account: create a Microsoft account for a BambooHR person who has none,
+// give it the standard license, and connect the two. The temporary password is returned once and kept nowhere.
+app.http('admin-bamboo-create-account', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/people/{bambooId}/microsoft-account', handler: secured(async (req, user, ctx) => {
+  admin(user);
+  const bambooId = bambooParam(req.params.bambooId);
+  const person = got(await db().from('bamboo_people').select('bamboo_id, name, first_name, last_name, employee_number').eq('bamboo_id', bambooId).maybeSingle());
+  if (!person) throw new HttpError(404, 'That person is not in the list from BambooHR. Run a sync and try again.');
+  if (got(await db().from('users').select('id').eq('bamboo_id', bambooId).maybeSingle())) throw new HttpError(409, `${person.name} is already connected to a Microsoft account.`);
+  const address = String((await readJson<{ address?: string }>(req)).address ?? '').trim().toLowerCase();
+  const domain = user.email.split('@')[1] ?? '';
+  if (!/^[a-z0-9][a-z0-9._-]{1,62}@[a-z0-9.-]+$/.test(address) || address.split('@')[1] !== domain) throw new HttpError(400, `The address must end in @${domain} and use only letters, numbers, dots and dashes.`);
+  if (got(await db().from('users').select('id').eq('email', address).maybeSingle())) throw new HttpError(409, 'A portal account already uses that address.');
+  let made: { oid: string; password: string };
+  try { made = await graph.createAccount({ address, name: person.name, firstName: person.first_name, lastName: person.last_name, employeeNumber: person.employee_number }); }
+  catch (e) { ctx.error(e); throw new HttpError(e instanceof graph.GraphError && e.status === 403 ? 502 : 409,
+    graphSays(e, e instanceof graph.GraphError && e.code === 'conflict' ? 'Microsoft would not create that account. The address may already be in use.' : `Microsoft would not create that account: ${(e as Error).message}`)); }
+  let license_problem: string | null = null;
+  try { await graph.assignStandardLicense(made.oid); }
+  catch (e) { ctx.error(e); license_problem = graphSays(e, e instanceof graph.GraphError ? e.message : 'The license could not be assigned. Assign it in the Microsoft admin center.'); }
+  const row = got(await db().from('users').insert({ kind: 'staff', email: address, entra_oid: made.oid, display_name: person.name, role: 'viewer', bamboo_id: bambooId }).select('id').single());
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'microsoft.account_created', entity: 'user', entity_id: row.id, detail: { bamboo_id: bambooId, account: address, licensed: !license_problem } });
+  await syncFromSaved(user, ctx);
+  return noStore({ email: address, temp_password: made.password, licensed: !license_problem, license_problem });
+}) });
+
+async function connectedAccount(bambooId: string) {
+  const person = got(await db().from('bamboo_people').select('bamboo_id, name').eq('bamboo_id', bambooId).maybeSingle());
+  const target = person && got(await db().from('users').select('id, email, display_name, role, active, entra_oid').eq('bamboo_id', bambooId).maybeSingle());
+  if (!person || !target?.entra_oid) throw new HttpError(404, 'That person is not connected to a Microsoft account.');
+  return { person, target };
+}
+
+// POST /api/manage/bamboohr/people/{bambooId}/disable: block the person's Microsoft sign-in, switch their portal account off,
+// and tell every Admin the mailbox needs converting. The license stays on, because a mailbox can only be converted while it has one.
+app.http('admin-bamboo-disable', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/people/{bambooId}/disable', handler: secured(async (req, user, ctx) => {
+  admin(user);
+  const { person, target } = await connectedAccount(bambooParam(req.params.bambooId));
+  if (target.id === user.id) throw new HttpError(400, 'You cannot disable your own account.');
+  if (target.role === 'admin') throw new HttpError(400, `${target.display_name} is an Admin in the portal. Change their role under People first.`);
+  try { await graph.blockSignIn(target.entra_oid); }
+  catch (e) { ctx.error(e); throw new HttpError(502, graphSays(e, 'Microsoft would not block that account. Admin accounts in Microsoft have to be blocked in the Microsoft admin center.')); }
+  got(await db().from('users').update({ active: false }).eq('id', target.id));
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'microsoft.account_disabled', entity: 'user', entity_id: target.id, detail: { bamboo_id: person.bamboo_id, account: target.email } });
+  const admins = got(await db().from('users').select('id').eq('kind', 'staff').eq('role', 'admin').eq('active', true));
+  await notify(admins.map((a: any) => a.id), { title: `Convert ${target.display_name}'s mailbox`, body: `${target.email} is blocked from signing in. Convert the mailbox to shared and save the OneDrive files, then remove the license under Admin, BambooHR.`, link: '/' }, e => ctx.error(e));
   return { ok: true };
+}) });
+
+// POST /api/manage/bamboohr/people/{bambooId}/remove-license: the last step of closing an account, after the Admin has converted the mailbox.
+app.http('admin-bamboo-remove-license', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/bamboohr/people/{bambooId}/remove-license', handler: secured(async (req, user, ctx) => {
+  admin(user);
+  const { person, target } = await connectedAccount(bambooParam(req.params.bambooId));
+  if ((await readJson<{ converted?: boolean }>(req)).converted !== true) throw new HttpError(400, 'Confirm that the mailbox has been converted to shared and the files saved.');
+  let removed = 0;
+  try {
+    const acct = (await graph.directoryAccounts()).find(d => d.oid.toLowerCase() === String(target.entra_oid).toLowerCase());
+    if (!acct) throw new HttpError(404, 'That Microsoft account no longer exists.');
+    if (acct.enabled) throw new HttpError(409, 'That account can still sign in. Disable it first.');
+    removed = await graph.removeLicenses(target.entra_oid);
+  } catch (e) { if (e instanceof HttpError) throw e; ctx.error(e); throw new HttpError(502, graphSays(e, 'Microsoft would not remove the license. Remove it in the Microsoft admin center.')); }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'microsoft.license_removed', entity: 'user', entity_id: target.id, detail: { bamboo_id: person.bamboo_id, account: target.email, licenses: removed } });
+  return { ok: true, removed };
 }) });

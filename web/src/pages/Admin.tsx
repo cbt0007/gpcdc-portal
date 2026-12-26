@@ -564,6 +564,10 @@ function Bamboo() {
   const [show, setShow] = useState<'todo' | 'current' | 'former' | 'all'>('todo');
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<Record<string, string>>({});
+  const [addr, setAddr] = useState<Record<string, string>>({});
+  const [made, setMade] = useState<{ name: string; email: string; password: string; license_problem: string | null } | null>(null);
+  const [sure, setSure] = useState('');
+  const [converted, setConverted] = useState<Record<string, boolean>>({});
   const load = () => api.admin.bamboo().then(setB).catch(e => setError(msg(e, 'BambooHR status could not be loaded.')));
   const { error, setError, busy, save } = useSaver(load);
   useEffect(() => { load(); }, []);
@@ -589,6 +593,14 @@ function Bamboo() {
         {error && <p className="err" role="alert">{error}</p>}
       </div>
       {b.directory_problem && <p className="err" role="alert">{b.directory_problem}</p>}
+      {made && <div className="card" role="status">
+        <b>Microsoft account created for {made.name}</b>
+        <p className="note">Address: <b>{made.email}</b></p>
+        <p className="note">Temporary password: <b style={{ fontFamily: 'ui-monospace, Consolas, monospace', userSelect: 'all' }}>{made.password}</b></p>
+        <p className="note">This password is shown once and is not kept anywhere. Give it to {made.name}; they will be made to change it the first time they sign in. If it is lost, reset the password in the Microsoft admin center.</p>
+        {made.license_problem && <p className="err" role="alert">The account was created without a license. {made.license_problem}</p>}
+        <div className="chips"><button className="btn sm alt" onClick={() => setMade(null)}>I have it, hide this</button></div>
+      </div>}
       {b.people.length === 0 ? (b.connected && <p className="note">Nobody has been brought over from BambooHR yet. Choose Sync now.</p>) : <>
         <h2>People in BambooHR</h2>
         <div className="chips" role="tablist" aria-label="Which people to show">
@@ -598,24 +610,48 @@ function Bamboo() {
         {shown.length === 0 && <p className="note">{show === 'todo' && !q.trim() ? 'Every current staff member is connected.' : 'Nobody matches.'}</p>}
         <div className="list">{shown.map(p => {
           const chosen = pick[p.bamboo_id] ?? guess(p.name);
+          const address = addr[p.bamboo_id] ?? p.suggested_address ?? '';
+          const acct = p.account;
           return (
             <div key={p.bamboo_id} className="row">
               <div className="m">
-                <b>{p.name}{!p.active &&  <span className="pill">Former</span>}</b>
-                <small>{[p.title, p.department, p.location, p.email].filter(Boolean).join(' · ') || 'No job details in BambooHR'}</small>
-                {p.account
-                  ? <small>Connected to {p.account.name} ({p.account.email})</small>
-                  : b.directory && <label className="field"><span>Microsoft account for {p.name}</span>
-                      <select value={chosen} onChange={e => setPick({ ...pick, [p.bamboo_id]: e.target.value })}>
-                        <option value="">Choose an account</option>
-                        {free.map(d => <option key={d.oid} value={d.oid}>{d.name} ({d.email}){d.enabled ? '' : ', sign-in blocked'}</option>)}
-                      </select>
-                      {chosen && !pick[p.bamboo_id] && <small>Suggested because the names match. Check it before you connect.</small>}
-                    </label>}
+                <b>{p.name}{!p.active && <> <span className="pill">Former</span></>}</b>
+                <small>{[p.employee_number && `Employee ${p.employee_number}`, p.title, p.department, p.location, p.email].filter(Boolean).join(' · ') || 'No job details in BambooHR'}</small>
+                {acct ? <>
+                  <small>Connected to {acct.name} ({acct.email}){acct.enabled === false ? ' · Sign-in blocked' : ''}{acct.licensed === true ? ' · Has a license' : acct.licensed === false ? ' · No license' : ''}</small>
+                  {acct.enabled === false && acct.licensed && <>
+                    <small>Convert this mailbox to shared in the Exchange admin center and save the OneDrive files first. A mailbox can only be converted while it still has its license, and Microsoft deletes an unlicensed mailbox after 30 days.</small>
+                    <label className="check"><input type="checkbox" checked={!!converted[p.bamboo_id]} onChange={e => setConverted({ ...converted, [p.bamboo_id]: e.target.checked })} /> <span>I have converted the mailbox and saved the files</span></label>
+                  </>}
+                  {sure === p.bamboo_id && <small>This blocks {acct.name} from signing in to Microsoft and the portal, and tells every Admin the mailbox needs converting. Mail and files are not touched.</small>}
+                </> : b.directory && <>
+                  <label className="field"><span>Microsoft account for {p.name}</span>
+                    <select value={chosen} onChange={e => setPick({ ...pick, [p.bamboo_id]: e.target.value })}>
+                      <option value="">Choose an account</option>
+                      {free.map(d => <option key={d.oid} value={d.oid}>{d.name} ({d.email}){d.enabled ? '' : ', sign-in blocked'}</option>)}
+                    </select>
+                    {chosen && !pick[p.bamboo_id] && <small>Suggested because the names match. Check it before you connect.</small>}
+                  </label>
+                  <label className="field"><span>Or create a new account with this address</span>
+                    <input value={address} onChange={e => setAddr({ ...addr, [p.bamboo_id]: e.target.value })} placeholder="initials and employee number" autoCapitalize="none" spellCheck={false} />
+                    {!p.suggested_address && <small>BambooHR did not give the portal this person's name parts and employee number, so type the address.</small>}
+                  </label>
+                </>}
               </div>
-              {p.account
-                ? <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, null), 'That person could not be disconnected. Try again.')}>Disconnect</button>
-                : b.directory && <button className="btn" disabled={busy || !chosen} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, chosen), 'That person could not be connected. Try again.')}>Connect</button>}
+              <div className="chips">
+                {acct ? <>
+                  {acct.enabled !== false && !acct.is_you && (sure === p.bamboo_id
+                    ? <><button className="btn sm" disabled={busy} onClick={async () => { if (await save(() => api.admin.bambooDisable(p.bamboo_id), 'That account could not be disabled. Try again.')) setSure(''); }}>Yes, disable</button>
+                        <button className="btn sm alt" disabled={busy} onClick={() => setSure('')}>Cancel</button></>
+                    : <button className="btn sm alt" disabled={busy} onClick={() => setSure(p.bamboo_id)}>Disable account</button>)}
+                  {acct.enabled === false && acct.licensed && <button className="btn sm" disabled={busy || !converted[p.bamboo_id]} onClick={() => save(() => api.admin.bambooRemoveLicense(p.bamboo_id), 'The license could not be removed. Try again.')}>Remove license</button>}
+                  <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, null), 'That person could not be disconnected. Try again.')}>Disconnect</button>
+                </> : b.directory && <>
+                  <button className="btn sm" disabled={busy || !chosen} onClick={() => save(() => api.admin.bambooConnect(p.bamboo_id, chosen), 'That person could not be connected. Try again.')}>Connect</button>
+                  <button className="btn sm alt" disabled={busy || !address.trim()} onClick={async () => { let r: Awaited<ReturnType<typeof api.admin.bambooCreateAccount>> | undefined;
+                    if (await save(async () => { r = await api.admin.bambooCreateAccount(p.bamboo_id, address.trim()); }, 'The account could not be created. Try again.') && r) { setMade({ name: p.name, email: r.email, password: r.temp_password, license_problem: r.license_problem }); window.scrollTo({ top: 0, behavior: 'smooth' }); } }}>Create account</button>
+                </>}
+              </div>
             </div>
           );
         })}</div>

@@ -20,17 +20,19 @@ async function call(path: string, body: unknown): Promise<any> {
   return json;
 }
 
-export interface Employee { id: string; email: string | null; name: string; title: string | null; department: string | null; location: string | null; supervisorId: string | null; active: boolean }
+export interface Employee { id: string; email: string | null; name: string; title: string | null; department: string | null; location: string | null; supervisorId: string | null; active: boolean;
+  firstName?: string | null; middleName?: string | null; lastName?: string | null; employeeNumber?: string | null }
 const str = (v: unknown) => { const s = String(v ?? '').trim(); return s && s !== 'null' ? s : null; };
 
 /** Everyone in BambooHR, current and former, with the handful of fields the portal keeps in step. */
 export async function employees(): Promise<Employee[]> {
   const r = await call('/reports/custom?format=json&onlyCurrent=true', { title: 'Portal sync',
-    fields: ['displayName', 'firstName', 'lastName', 'workEmail', 'homeEmail', 'jobTitle', 'department', 'location', 'supervisorEId', 'status'] });
+    fields: ['displayName', 'firstName', 'middleName', 'lastName', 'employeeNumber', 'workEmail', 'homeEmail', 'jobTitle', 'department', 'location', 'supervisorEId', 'status'] });
   return (Array.isArray(r?.employees) ? r.employees : []).map((e: any): Employee => ({
     id: String(e.id), email: (str(e.workEmail) ?? str(e.homeEmail))?.toLowerCase() ?? null, name: str(e.displayName) ?? ([str(e.firstName), str(e.lastName)].filter(Boolean).join(' ') || `Employee ${e.id}`),
     title: str(e.jobTitle), department: str(e.department), location: str(e.location), supervisorId: str(e.supervisorEId),
-    active: String(e.status ?? '').toLowerCase() !== 'inactive' }));
+    active: String(e.status ?? '').toLowerCase() !== 'inactive',
+    firstName: str(e.firstName), middleName: str(e.middleName), lastName: str(e.lastName), employeeNumber: str(e.employeeNumber) }));
 }
 
 export interface ClockEntry { employeeId: number; date: string; start: string; end: string; note: string }
@@ -93,4 +95,12 @@ export function planSync(staff: PortalPerson[], emps: Employee[]): SyncPlan {
     if (!e.active && p.active) plan.issues.push({ kind: 'left_bamboohr', user_id: p.id, detail: { email: p.email } });
   }
   return plan;
+}
+
+/** The Microsoft address for a person: initials (first, middle if there is one, last) plus the employee number padded to four digits, for example ast0745. */
+export function suggestedAddress(p: { firstName?: string | null; middleName?: string | null; lastName?: string | null; employeeNumber?: string | null }, domain: string): string | null {
+  const letters = [p.firstName, p.middleName, p.lastName].map(n => (n ?? '').normalize('NFKD').replace(/[^A-Za-z]/g, '').charAt(0).toLowerCase());
+  const num = String(p.employeeNumber ?? '').replace(/\D/g, '');
+  if (!letters[0] || !letters[2] || !num || !domain) return null;
+  return `${letters.join('')}${num.padStart(4, '0')}@${domain}`;
 }
