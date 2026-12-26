@@ -412,3 +412,17 @@ test('a stored temporary password reads back, and is treated as gone once the pe
   assert.equal(box.replaced('2026-12-26T06:00:00Z', '2026-12-27T09:00:00Z'), true);
   assert.equal(box.replaced('2026-12-26T06:00:00Z', null), false);
 });
+
+test('a loose file is filed where it sat at the source, or by the date in its name, or the date it was made', async () => {
+  const { dateInName, targetPath } = await import('../src/lib/organize');
+  assert.deepEqual(targetPath({ name: 'Cash Requirement for Period - YTD.pdf', source_path: 'GPCDC Payroll Summary/2023/Pay Day - 063023' }), ['GPCDC Payroll Summary', '2023', 'Pay Day - 063023']);
+  assert.deepEqual(dateInName('Payroll Register for Period - 120824-122124 - General.pdf'), { year: 2024, month: 12 });   // a range gives its end
+  assert.deepEqual(dateInName('After Thanksgiving - Payroll Register for Period - 112924 - General.pdf'), { year: 2024, month: 11 });
+  assert.deepEqual(dateInName('Invoice 2025-03-14.pdf'), { year: 2025, month: 3 });
+  assert.deepEqual(dateInName('Board minutes March 2025.docx'), { year: 2025, month: 3 });
+  assert.equal(dateInName('Form990Package_2024.pdf'), null);            // a year alone is not a date
+  assert.equal(dateInName('Check 451399.pdf'), null);                   // 45/13/99 is not a date
+  assert.deepEqual(targetPath({ name: 'Additional Pay - 062225-070525.pdf' }), ['2025', '07 July']);
+  assert.deepEqual(targetPath({ name: 'Cash Requirement for Period - YTD.pdf', source_created: '2024-05-31T15:00:00Z' }), ['2024', '05 May']);
+  assert.deepEqual(targetPath({ name: 'Notes.txt' }), []);
+});

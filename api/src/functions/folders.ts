@@ -2,6 +2,7 @@ import { app } from '@azure/functions';
 import { HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
 import { readJson, secured } from '../lib/http';
+import { ensurePath, targetPath } from '../lib/organize';
 
 // Folders inside a category. The category decides who sees a file; folders keep things in order.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,4 +79,36 @@ app.http('documents-move', { methods: ['POST'], authLevel: 'anonymous', route: '
   const row = (Array.isArray(r.data) ? r.data[0] : r.data) ?? { moved: 0, skipped: ids.length };
   if (Number(row.moved)) await db().from('audit_log').insert({ actor_id: user.id, action: 'document.move', entity: 'document', detail: { files: Number(row.moved), category_id: cat.id, folder_id: folder } });
   return { moved: Number(row.moved), skipped: Number(row.skipped) };
+}) });
+
+// POST /api/manage/documents/organize { category_id }: an Admin files every loose file in a category. A file that came
+// from a folder elsewhere (a Google Drive import) goes into the same folders here; any other is split by the date in
+// its name, or the date it was first created. Files already in a folder are not touched.
+app.http('documents-organize', { methods: ['POST'], authLevel: 'anonymous', route: 'manage/documents/organize', handler: secured(async (req, user) => {
+  if (!isAdmin(user)) throw new HttpError(403, 'Only an Admin can do this.');
+  const b = await readJson<{ category_id?: string }>(req);
+  const cat = idParam(b.category_id);
+  const loose: { id: string; name: string; source_path: string | null; fields: any }[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const r = await db().from('documents').select('id, name, source_path, fields').eq('category_id', cat).is('folder_id', null).order('id').range(from, from + 999);
+    if (r.error) throw r.error;
+    loose.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  const cache = new Map<string, string>(), byFolder = new Map<string, string[]>();
+  let left = 0;
+  for (const d of loose) {
+    const parts = targetPath({ name: d.name, source_path: d.source_path, source_created: d.fields?.source_created });
+    if (!parts.length) { left++; continue; }
+    const folder = await ensurePath(cat, parts, user.id, cache);
+    byFolder.set(folder!, [...(byFolder.get(folder!) ?? []), d.id]);
+  }
+  let filed = 0;
+  for (const [folder, ids] of byFolder) for (let i = 0; i < ids.length; i += 100) {
+    const u = await db().from('documents').update({ folder_id: folder }).in('id', ids.slice(i, i + 100)).is('folder_id', null);
+    if (u.error) throw u.error;
+    filed += Math.min(100, ids.length - i);
+  }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'document.organize', entity: 'category', entity_id: cat, detail: { filed, folders: byFolder.size, left } });
+  return { filed, folders: byFolder.size, left };
 }) });

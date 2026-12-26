@@ -59,12 +59,14 @@ export default function Documents({ startCategory = '', importResult = '', start
   const byId = new Map(folders.map(f => [f.id, f]));
   const trail = (id: string | null): Folder[] => { const out: Folder[] = []; for (let f = id ? byId.get(id) : undefined; f; f = f.parent_id ? byId.get(f.parent_id) : undefined) out.unshift(f); return out; };
   const pathOf = (id: string | null) => trail(id).map(f => f.name).join(' / ');
-  const browsing = !!cat && !q.trim();
+  const browsing = !q.trim();          // no search: walk the folders. A search looks through everything.
+  const atRoot = browsing && !cat;
+  const [organizing, setOrganizing] = useState(false);
   const here = folders.filter(f => f.category_id === cat && (f.parent_id ?? '') === folder).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   const inside = (id: string): string[] => [id, ...folders.filter(f => f.parent_id === id).flatMap(f => inside(f.id))];
   const countIn = (id: string) => { const set = new Set(inside(id)); return docs?.filter(d => d.folder_id && set.has(d.folder_id)).length ?? 0; };
   const current = folder ? byId.get(folder) : undefined;
-  const inView = docs && (browsing ? docs.filter(d => (d.folder_id ?? '') === folder) : docs);
+  const inView = docs && (atRoot ? [] : browsing ? docs.filter(d => (d.folder_id ?? '') === folder) : docs);
   const fields: Field<Doc>[] = [...DOC_FIELDS, { key: 'folder', label: 'Folder', aliases: ['folder', 'in'], get: d => pathOf(d.folder_id) || null, filter: true, group: true }];
   const places = cats.filter(c => canDelete || c.id === cat).flatMap(c => [{ value: `${c.id}|`, label: c.name }, ...folders.filter(f => f.category_id === c.id).map(f => ({ value: `${c.id}|${f.id}`, label: `${c.name} / ${pathOf(f.id)}` })).sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }))]);
   async function folderWork(work: () => Promise<unknown>, fallback: string) {
@@ -239,13 +241,10 @@ export default function Documents({ startCategory = '', importResult = '', start
       )}
 
       {finder.bar}
-      <div className="chips">
-        <button className={`chip ${cat === '' ? 'on' : ''}`} onClick={() => setCat('')}>All</button>
-        {cats.map(c => <button key={c.id} className={`chip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>{c.name} ({c.document_count})</button>)}
-      </div>
       {browsing && <div className="card folders">
         <nav className="crumbs" aria-label="Folder path">
-          <button className="link" onClick={() => setFolder('')}>{cats.find(c => c.id === cat)?.name ?? 'Category'}</button>
+          <button className="link" onClick={() => { setCat(''); setFolder(''); }}>All documents</button>
+          {cat && <span> › <button className="link" onClick={() => setFolder('')}>{cats.find(c => c.id === cat)?.name ?? 'Category'}</button></span>}
           {trail(folder).map(f => <span key={f.id}> › <button className="link" onClick={() => setFolder(f.id)}>{f.name}</button></span>)}
         </nav>
         <div className="folder-grid">
@@ -253,11 +252,20 @@ export default function Documents({ startCategory = '', importResult = '', start
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
             <span><b>{f.name}</b><small>{countIn(f.id)} {countIn(f.id) === 1 ? 'file' : 'files'}</small></span>
           </button>)}
-          {here.length === 0 && <p className="note">No folders here.</p>}
+          {atRoot && cats.map(c => <button key={c.id} className="folder" onClick={() => setCat(c.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+            <span><b>{c.name}</b><small>{c.document_count} {c.document_count === 1 ? 'file' : 'files'}</small></span>
+          </button>)}
+          {!atRoot && here.length === 0 && <p className="note">No folders inside this one.</p>}
         </div>
         <div className="finder-top">
           {newFolder === null && renaming === null && <>
-            {(canDelete || cats.find(c => c.id === cat)?.can_upload) && <button className="btn sm alt" onClick={() => setNewFolder('')}>New folder</button>}
+            {!atRoot && (canDelete || cats.find(c => c.id === cat)?.can_upload) && <button className="btn sm alt" onClick={() => setNewFolder('')}>New folder</button>}
+            {!atRoot && canDelete && !folder && (inView?.length ?? 0) > 0 && <button className="btn sm alt" disabled={organizing} title="Files from a Google Drive folder go into the same folders here. Other files are split by the date in their name, or the date they were made."
+              onClick={async () => { setOrganizing(true); setError(''); setBulkNote('');
+                try { const r = await api.organizeDocuments(cat); setBulkNote(`${r.filed} filed into ${r.folders} ${r.folders === 1 ? 'folder' : 'folders'}${r.left ? `; ${r.left} had no folder or date to go by and stayed here` : ''}.`); await loadFolders(); await loadDocs(); }
+                catch (e) { setError(e instanceof ApiError ? e.message : 'The files were not organized. Try again.'); }
+                setOrganizing(false); }}>{organizing ? 'Organizing…' : `Organize these ${inView!.length} loose files into folders`}</button>}
             {current?.mine && <button className="btn sm alt" onClick={() => setRenaming(current.name)}>Rename this folder</button>}
             {current?.mine && <button className="btn sm alt" onClick={async () => { const up = current.parent_id ?? ''; if (await folderWork(() => api.deleteFolder(current.id), 'The folder was not deleted. Try again.')) setFolder(up); }}>Delete this folder</button>}
           </>}
@@ -286,8 +294,8 @@ export default function Documents({ startCategory = '', importResult = '', start
       {viewNote && <p className="note" role="status">{viewNote}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {docs === null && !error && <p className="note">Loading…</p>}
-      {docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
-      {docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">{browsing ? 'No files in this folder.' : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
+      {!atRoot && docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
+      {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
       {bulkNote && <p className="note" role="status">{bulkNote}</p>}
       {picked.size > 0 && <div className="card bulk">
         <b>{picked.size} selected</b>

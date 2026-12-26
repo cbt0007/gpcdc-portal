@@ -1,4 +1,5 @@
 import { app, InvocationContext } from '@azure/functions';
+import { ensurePath, targetPath } from '../lib/organize';
 import { atLeast, HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
 import * as google from '../lib/google';
@@ -316,11 +317,14 @@ async function work(job: any, item: any, token: string, user: PortalUser, until:
 
   const months = cat.retention_months as number | null;
   const retain = months ? new Date(new Date().setMonth(new Date().getMonth() + months)).toISOString().slice(0, 10) : null;
+  // File it where it sat in Google Drive, or by its date if it was loose.
+  let portalFolder: string | null = null;
+  try { portalFolder = await ensurePath(cat.id, targetPath({ name: plan.name, source_path: item.path, source_created: item.source_created }), user.id); } catch { /* left at the top of the category */ }
   const doc = await db().from('documents').insert({
     category_id: cat.id, name: plan.name, status: 'filed', drive_item_id: stored.id, size_bytes: stored.size, mime_type: plan.mime.slice(0, 120),
     sha256: plan.action === 'copy' ? item.sha256 : null, tags: cleanTags([...(job.tags ?? []), job.source_account]),
     source: 'google_drive', source_account: job.source_account, source_ref: item.google_id, source_path: item.path || null,
-    uploaded_by: user.id, owner_id: user.id, retain_until: retain,
+    uploaded_by: user.id, owner_id: user.id, retain_until: retain, folder_id: portalFolder,
     fields: { source_created: item.source_created, source_modified: item.source_modified, source_owner: item.source_owner },
   }).select('id').single();
   if (doc.error) {
