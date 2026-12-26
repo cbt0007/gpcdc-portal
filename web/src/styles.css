@@ -429,3 +429,16 @@ body::after{background:
 .pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;padding:4px 2px}
 .pager select{padding:5px 8px;border-radius:8px;border:1px solid var(--edge);background:rgba(255,255,255,.78);font-size:12.5px}
 .pager>.note:first-child{margin-right:auto}
+/* ---- Folders ---- */
+.folders{gap:10px}
+.crumbs{font-size:13.5px;font-weight:600}
+.crumbs .link{padding:2px 4px;font-weight:600}
+.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.folder{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,.7);box-shadow:inset 0 0 0 1px var(--edge),0 2px 8px rgba(11,18,51,.05);transition:transform .15s,box-shadow .15s,background .15s}
+.folder:hover{transform:translateY(-2px);background:#fff;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--plum) 30%,transparent),0 10px 22px rgba(11,18,51,.12)}
+.folder:focus-visible{outline:3px solid color-mix(in srgb,var(--plum) 50%,white)}
+.folder svg{width:26px;height:26px;flex:none;fill:color-mix(in srgb,var(--plum) 16%,white);stroke:var(--plum);stroke-width:1.6;stroke-linejoin:round}
+.folder span{display:flex;flex-direction:column;min-width:0}
+.folder b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder small{font-size:12px;color:var(--muted)}
+.bulk select{padding:5px 8px;border-radius:8px;border:1px solid var(--edge);background:rgba(255,255,255,.78);font-size:12.5px;max-width:260px}

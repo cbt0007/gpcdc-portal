@@ -10,7 +10,8 @@ export interface Announcement { id: string; title: string; body: string; audienc
   posted_at: string; posted_by_name: string | null; acknowledged: boolean }
 export interface Category { id: string; parent_id: string | null; name: string; restricted: boolean; document_count: number; can_upload: boolean }
 export interface Doc { id: string; name: string; category_id: string; category_name: string; tags: string[]; size_bytes: number | null;
-  uploaded_by_name: string | null; created_at: string; expires_on: string | null }
+  uploaded_by_name: string | null; created_at: string; expires_on: string | null; folder_id: string | null }
+export interface Folder { id: string; category_id: string; parent_id: string | null; name: string; mine: boolean }
 
 export interface AdminUser { id: string; kind: 'staff' | 'outside'; email: string; display_name: string; role: Role; active: boolean;
   title: string | null; department: string | null; location: string | null; mailing_address: string | null; bamboo_id: string | null; last_sign_in: string | null; manager_id: string | null; permissions: string[] }
@@ -79,7 +80,7 @@ export class StoppedError extends ApiError {
  * Throws DuplicateError if the same file is already in the portal, unless allowDuplicate is set.
  * Throws StoppedError if the connection drops; the pieces already sent are kept.
  */
-export async function uploadFile(file: File, opts: { categoryId: string; tags?: string[]; expiresOn?: string; allowDuplicate?: boolean; resumeId?: string;
+export async function uploadFile(file: File, opts: { categoryId: string; folderId?: string; tags?: string[]; expiresOn?: string; allowDuplicate?: boolean; resumeId?: string;
   onProgress?: (fraction: number) => void; signal?: AbortSignal }): Promise<{ id: string; name: string }> {
   const token = authHeaders;
   let uploadId = opts.resumeId ?? '', at = 0, chunk = 10 * CHUNK_UNIT;
@@ -91,7 +92,7 @@ export async function uploadFile(file: File, opts: { categoryId: string; tags?: 
   }
   if (!uploadId) {
     const start = await fetch('/api/uploads', { method: 'POST', signal: opts.signal, headers: { 'Content-Type': 'application/json', ...(await token()) },
-      body: JSON.stringify({ name: file.name, size: file.size, category_id: opts.categoryId, sha256: await fingerprint(file), mime_type: file.type || null,
+      body: JSON.stringify({ name: file.name, size: file.size, category_id: opts.categoryId, folder_id: opts.folderId || null, sha256: await fingerprint(file), mime_type: file.type || null,
         tags: opts.tags ?? [], expires_on: opts.expiresOn || null, allow_duplicate: !!opts.allowDuplicate }) });
     const started = await start.json().catch(() => ({}));
     if (start.status === 409 && started.duplicate) throw new DuplicateError(started.error, started.existing ?? null);
@@ -143,6 +144,11 @@ export const api = {
   postAnnouncement: (p: Record<string, unknown>) => call<{ id: string }>('announcements', { method: 'POST', body: JSON.stringify(p) }),
   acknowledge: (id: string) => call<{ ok: true }>(`announcements/${id}/ack`, { method: 'POST' }),
   categories: () => call<{ categories: Category[] }>('categories'),
+  folders: () => call<{ folders: Folder[] }>('folders'),
+  createFolder: (category_id: string, parent_id: string | null, name: string) => call<{ id: string }>('folders', { method: 'POST', body: JSON.stringify({ category_id, parent_id, name }) }),
+  renameFolder: (id: string, name: string) => call<{ ok: true }>(`folders/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteFolder: (id: string) => call<{ ok: true }>(`folders/${id}`, { method: 'DELETE' }),
+  moveDocuments: (ids: string[], category_id: string, folder_id: string | null) => call<{ moved: number; skipped: number }>('documents/move', { method: 'POST', body: JSON.stringify({ ids, category_id, folder_id }) }),
   tagDocuments: (ids: string[], add: string[], remove: string[]) => call<{ changed: number; skipped: number }>('documents/tags', { method: 'POST', body: JSON.stringify({ ids, add, remove }) }),
   deleteDocument: (id: string) => call<{ ok: true }>(`documents/${id}`, { method: 'DELETE' }),
   documents: (category?: string, q?: string) => {

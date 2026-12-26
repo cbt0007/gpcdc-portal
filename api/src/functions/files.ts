@@ -13,7 +13,7 @@ const storageDown = (e: unknown) => e instanceof graph.GraphError
 // POST /api/uploads: start an upload. The file itself follows in pieces.
 app.http('uploads-start', { methods: ['POST'], authLevel: 'anonymous', route: 'uploads', handler: secured(async (req, user, ctx) => {
   const b = await readJson<{ name?: string; size?: number; category_id?: string; sha256?: string; mime_type?: string;
-    tags?: unknown; expires_on?: string | null; allow_duplicate?: boolean }>(req);
+    tags?: unknown; expires_on?: string | null; allow_duplicate?: boolean; folder_id?: string | null }>(req);
   const name = cleanFileName(b.name), size = Number(b.size);
   if (!name) throw new HttpError(400, 'The file needs a name.');
   if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, 'That file is empty.');
@@ -41,6 +41,12 @@ app.http('uploads-start', { methods: ['POST'], authLevel: 'anonymous', route: 'u
     }
   }
 
+  let portalFolder: string | null = null;
+  if (b.folder_id && UUID.test(b.folder_id)) {
+    const f = await db().from('folders').select('id').eq('id', b.folder_id).eq('category_id', b.category_id).maybeSingle();
+    if (!f.data) throw new HttpError(400, 'That folder is not in this category.');
+    portalFolder = f.data.id;
+  }
   const cat = await db().from('categories').select('id, name, drive_folder_id').eq('id', b.category_id).single();
   if (cat.error) throw cat.error;
   try {
@@ -52,7 +58,7 @@ app.http('uploads-start', { methods: ['POST'], authLevel: 'anonymous', route: 'u
     const session = await graph.createUploadSession(folderId, name);
     const made = await db().from('uploads').insert({
       user_id: user.id, category_id: cat.data.id, name, size_bytes: size, mime_type: b.mime_type?.slice(0, 120) || null, sha256: sha,
-      tags: cleanTags(b.tags), expires_on: expires, upload_url: session.uploadUrl, expires_at: session.expiresAt,
+      tags: cleanTags(b.tags), expires_on: expires, upload_url: session.uploadUrl, expires_at: session.expiresAt, folder_id: portalFolder,
     }).select('id').single();
     if (made.error) { await graph.cancelUpload(session.uploadUrl); throw made.error; }
     return { upload_id: made.data.id, chunk_size: graph.CHUNK_SIZE };
@@ -90,7 +96,7 @@ app.http('uploads-chunk', { methods: ['PUT'], authLevel: 'anonymous', route: 'up
   const doc = await db().from('documents').insert({
     category_id: up.data.category_id, name: up.data.name, status: 'filed', drive_item_id: result.file.id, size_bytes: result.file.size,
     mime_type: up.data.mime_type, sha256: up.data.sha256, tags: up.data.tags, source: 'upload', uploaded_by: user.id, owner_id: user.id,
-    expires_on: up.data.expires_on, retain_until: retain,
+    expires_on: up.data.expires_on, retain_until: retain, folder_id: up.data.folder_id ?? null,
   }).select('id, name').single();
   if (doc.error) {
     // Do not leave a file in storage that the portal has no record of.

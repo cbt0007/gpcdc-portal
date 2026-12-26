@@ -1,0 +1,81 @@
+import { app } from '@azure/functions';
+import { HttpError, PortalUser } from '../lib/auth';
+import { db } from '../lib/db';
+import { readJson, secured } from '../lib/http';
+
+// Folders inside a category. The category decides who sees a file; folders keep things in order.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const idParam = (v: string | undefined) => { if (!v || !UUID.test(v)) throw new HttpError(404, 'Not found.'); return v; };
+const isAdmin = (u: PortalUser) => u.kind === 'staff' && u.role === 'admin';
+export const cleanFolderName = (v: unknown) => String(v ?? '').replace(/[\u0000-\u001f\\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+async function categories(user: PortalUser): Promise<{ id: string; can_upload: boolean }[]> {
+  const r = await db().rpc('categories_for', { p_user: user.id });
+  if (r.error) throw r.error;
+  return r.data ?? [];
+}
+
+app.http('folders-list', { methods: ['GET'], authLevel: 'anonymous', route: 'folders', handler: secured(async (_req, user) => {
+  const cats = (await categories(user)).map(c => c.id);
+  if (!cats.length) return { folders: [] };
+  const r = await db().from('folders').select('id, category_id, parent_id, name, created_by').in('category_id', cats).order('name').limit(5000);
+  if (r.error) throw r.error;
+  return { folders: r.data.map(({ created_by, ...f }) => ({ ...f, mine: isAdmin(user) || created_by === user.id })) };
+}) });
+
+app.http('folders-create', { methods: ['POST'], authLevel: 'anonymous', route: 'folders', handler: secured(async (req, user) => {
+  const b = await readJson<{ category_id?: string; parent_id?: string | null; name?: string }>(req);
+  const name = cleanFolderName(b.name);
+  if (!name) throw new HttpError(400, 'Give the folder a name.');
+  const cat = (await categories(user)).find(c => c.id === b.category_id);
+  if (!cat || !(cat.can_upload || isAdmin(user))) throw new HttpError(403, 'You cannot add folders to that category.');
+  if (b.parent_id) {
+    // The parent has to be in the same category, and folders stop at eight levels.
+    let at: string | null = idParam(b.parent_id), depth = 1;
+    while (at) {
+      const p: any = await db().from('folders').select('category_id, parent_id').eq('id', at).maybeSingle();
+      if (!p.data || p.data.category_id !== cat.id) throw new HttpError(400, 'That folder is not in this category.');
+      at = p.data.parent_id; if (++depth > 8) throw new HttpError(400, 'Folders can be eight levels deep at most.');
+    }
+  }
+  const r = await db().from('folders').insert({ category_id: cat.id, parent_id: b.parent_id || null, name, created_by: user.id }).select('id').single();
+  if (r.error) { if (r.error.code === '23505') throw new HttpError(409, 'There is already a folder with that name here.'); throw r.error; }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.create', entity: 'folder', entity_id: r.data.id, detail: { name } });
+  return { id: r.data.id };
+}) });
+
+app.http('folders-change', { methods: ['PATCH', 'DELETE'], authLevel: 'anonymous', route: 'folders/{id}', handler: secured(async (req, user) => {
+  const id = idParam(req.params.id);
+  const f = await db().from('folders').select('id, name, category_id, created_by').eq('id', id).maybeSingle();
+  if (f.error) throw f.error;
+  if (!f.data || !(await categories(user)).some(c => c.id === f.data!.category_id)) throw new HttpError(404, 'That folder was not found.');
+  if (!(isAdmin(user) || f.data.created_by === user.id)) throw new HttpError(403, 'Only an Admin or the person who made a folder can change it.');
+  if (req.method === 'DELETE') {
+    const kids = await db().from('folders').select('id', { count: 'exact', head: true }).eq('parent_id', id);
+    const files = await db().from('documents').select('id', { count: 'exact', head: true }).eq('folder_id', id);
+    if ((kids.count ?? 0) + (files.count ?? 0) > 0) throw new HttpError(409, 'This folder is not empty. Move or delete what is in it first.');
+    const r = await db().from('folders').delete().eq('id', id); if (r.error) throw r.error;
+    await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.delete', entity: 'folder', entity_id: id, detail: { name: f.data.name } });
+    return { ok: true };
+  }
+  const name = cleanFolderName((await readJson<{ name?: string }>(req)).name);
+  if (!name) throw new HttpError(400, 'Give the folder a name.');
+  const r = await db().from('folders').update({ name }).eq('id', id);
+  if (r.error) { if (r.error.code === '23505') throw new HttpError(409, 'There is already a folder with that name here.'); throw r.error; }
+  await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.rename', entity: 'folder', entity_id: id, detail: { from: f.data.name, to: name } });
+  return { ok: true };
+}) });
+
+// POST /api/documents/move: put many files into a folder (or the top of a category) in one go.
+app.http('documents-move', { methods: ['POST'], authLevel: 'anonymous', route: 'documents/move', handler: secured(async (req, user) => {
+  const b = await readJson<{ ids?: unknown; category_id?: string; folder_id?: string | null }>(req);
+  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 5000);
+  if (!ids.length || ids.some(i => !UUID.test(i))) throw new HttpError(400, 'Choose the files first.');
+  const cat = (await categories(user)).find(c => c.id === b.category_id);
+  if (!cat) throw new HttpError(400, 'Choose where to move them.');
+  const folder = b.folder_id ? idParam(b.folder_id) : null;
+  const r = await db().rpc('move_documents', { p_user: user.id, p_ids: ids, p_category: cat.id, p_folder: folder });
+  if (r.error) { if (/not in that category/.test(r.error.message)) throw new HttpError(400, 'That folder is not in that category.'); throw r.error; }
+  const row = (Array.isArray(r.data) ? r.data[0] : r.data) ?? { moved: 0, skipped: ids.length };
+  if (Number(row.moved)) await db().from('audit_log').insert({ actor_id: user.id, action: 'document.move', entity: 'document', detail: { files: Number(row.moved), category_id: cat.id, folder_id: folder } });
+  return { moved: Number(row.moved), skipped: Number(row.skipped) };
+}) });
