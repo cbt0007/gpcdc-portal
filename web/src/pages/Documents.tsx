@@ -115,6 +115,7 @@ export default function Documents({ startCategory = '', importResult = '', start
       onDragLeave: () => setOver(o => o === key ? '' : o),
       onDrop: (e: React.DragEvent) => { e.preventDefault(); setOver(''); const d = drag.current; drag.current = null; if (!d) return;
         // Another category means different people can see the files, so that move is confirmed first.
+        if (c === '' && !d.folders.length) { setBulkNote('A file has to sit inside a folder. Drop it on one of the folders on the main screen instead.'); return; }
         if (c !== cat) setAsk({ ...d, c, f }); else doMove(d.files, d.folders, c, f); },
       'data-over': over === key ? 'yes' : undefined,
     };
@@ -122,6 +123,11 @@ export default function Documents({ startCategory = '', importResult = '', start
   async function doMove(files: string[], dirs: string[], c: string, f: string | null) {
     setBulkBusy(true); setBulkNote(''); setError(''); setAsk(null);
     try {
+      if (c === '') {   // the main screen: each folder becomes a top-level one there
+        const r = await api.promoteFolders(dirs);
+        setBulkNote(`${r.moved} ${r.moved === 1 ? 'folder' : 'folders'} moved to the main screen${r.skipped.length ? `. Not moved: ${r.skipped.join(' ')}` : ''}.${files.length ? ' The files you had selected stayed where they were: a file has to sit inside a folder.' : ''}`);
+        setPicked(new Set()); setPickedFolders(new Set()); await loadFolders(); await loadDocs(); loadCats(); setBulkBusy(false); return;
+      }
       const notes: string[] = [];
       if (dirs.length) { const r = await api.moveFolders(dirs, c, f); notes.push(`${r.moved} ${r.moved === 1 ? 'folder' : 'folders'} moved${r.skipped.length ? `. Not moved: ${r.skipped.join(' ')}` : ''}`); }
       if (files.length) { const r = await api.moveDocuments(files, c, f); notes.push(`${r.moved} ${r.moved === 1 ? 'file' : 'files'} moved${r.skipped ? `, ${r.skipped} skipped (only an Admin can move files someone else added, or move between categories)` : ''}`); }
@@ -145,7 +151,7 @@ export default function Documents({ startCategory = '', importResult = '', start
       {isOpen && kids.length > 0 && <ul>{kids.map(k => treeNode(c, k, k.name, depth + 1))}</ul>}
     </li>;
   };
-  async function bulkMove() { const [c, f] = moveTo.split('|'); if (c) await doMove([...picked], [...pickedFolders], c, f || null); }
+  async function bulkMove() { const [c, f] = moveTo.split('|'); if (c === 'root') setAsk({ files: [...picked], folders: [...pickedFolders], c: '', f: null }); else if (c) await doMove([...picked], [...pickedFolders], c, f || null); }
   async function bulkDelete() {
     setBulkBusy(true); setBulkNote(''); setError('');
     let gone = 0; const kept: string[] = [];
@@ -291,7 +297,7 @@ export default function Documents({ startCategory = '', importResult = '', start
       {finder.bar}
       {browsing && <div className="card folders">
         <nav className="crumbs" aria-label="Folder path">
-          <button className="link" onClick={() => { setCat(''); setFolder(''); }}>All documents</button>
+          <button className="link" {...(canDelete ? dropOn('', null) : {})} onClick={() => { setCat(''); setFolder(''); }}>All documents</button>
           {cat && <span> › <button className="link" {...dropOn(cat, null)} onClick={() => setFolder('')}>{cats.find(c => c.id === cat)?.name ?? 'Category'}</button></span>}
           {trail(folder).map(f => <span key={f.id}> › <button className="link" {...dropOn(cat, f.id)} onClick={() => setFolder(f.id)}>{f.name}</button></span>)}
           <span className="viewpick" role="group" aria-label="View">
@@ -353,8 +359,8 @@ export default function Documents({ startCategory = '', importResult = '', start
       {!atRoot && docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
       {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && !(explorer && browsing && here.length > 0) && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
       {ask && <div className="card bulk" role="alertdialog" aria-label="Confirm move">
-        <b>Move {[ask.files.length ? `${ask.files.length} ${ask.files.length === 1 ? 'file' : 'files'}` : '', ask.folders.length ? `${ask.folders.length} ${ask.folders.length === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} to {[cats.find(x => x.id === ask.c)?.name, pathOf(ask.f)].filter(Boolean).join(' / ')}?</b>
-        <p className="note">That is a different category, so the people who can see these files will change to whoever can see that category.</p>
+        <b>Move {[ask.files.length ? `${ask.files.length} ${ask.files.length === 1 ? 'file' : 'files'}` : '', ask.folders.length ? `${ask.folders.length} ${ask.folders.length === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} to {ask.c === '' ? 'the main screen' : [cats.find(x => x.id === ask.c)?.name, pathOf(ask.f)].filter(Boolean).join(' / ')}?</b>
+        <p className="note">{ask.c === '' ? 'Each folder becomes its own top-level folder on the main screen, with everything inside it. The same people can see it as before; change that under Admin, Categories.' : 'That is a different category, so the people who can see these files will change to whoever can see that category.'}</p>
         <div className="finder-top"><button className="btn sm" disabled={bulkBusy} onClick={() => doMove(ask.files, ask.folders, ask.c, ask.f)}>Move them</button><button className="btn sm alt" onClick={() => setAsk(null)}>Cancel</button></div>
       </div>}
       {bulkNote && <p className="note" role="status">{bulkNote}</p>}
@@ -369,13 +375,13 @@ export default function Documents({ startCategory = '', importResult = '', start
             ? <><button className="btn sm" disabled={bulkBusy} onClick={bulkDelete}>{bulkBusy ? 'Deleting…' : `Yes, delete ${picked.size}`}</button><button className="btn sm alt" disabled={bulkBusy} onClick={() => setBulkSure(false)}>Cancel</button></>
             : <button className="btn sm alt" disabled={bulkBusy || !picked.size} onClick={() => setBulkSure(true)}>Delete selected files</button>)}
           <label className="sr" htmlFor="bulk-move">Move to</label>
-          <select id="bulk-move" value={moveTo} onChange={e => setMoveTo(e.target.value)}><option value="">Move to…</option>{places.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
+          <select id="bulk-move" value={moveTo} onChange={e => setMoveTo(e.target.value)}><option value="">Move to…</option>{canDelete && pickedFolders.size > 0 && <option value="root|">All documents (the main screen)</option>}{places.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
           <button className="btn sm alt" disabled={bulkBusy || !moveTo} onClick={bulkMove}>Move</button>
           <button className="link" onClick={() => { setPicked(new Set()); setPickedFolders(new Set()); setBulkSure(false); }}>Clear selection</button>
         </div>
       </div>}
       <div className={explorer && browsing ? 'explorer' : undefined}>
-      {explorer && browsing && <nav className="tree" aria-label="Folders"><ul>{cats.map(c => treeNode(c.id, null, c.name, 0))}</ul></nav>}
+      {explorer && browsing && <nav className="tree" aria-label="Folders"><div className={`tnode ${atRoot ? 'on' : ''}`} {...(canDelete ? dropOn('', null) : {})}><span className="twist" /><button type="button" className="tname" onClick={() => { setCat(''); setFolder(''); }}><FolderIcon /><span>All documents</span></button></div><ul>{cats.map(c => treeNode(c.id, null, c.name, 1))}</ul></nav>}
       {((sorted && sorted.length > 0) || (explorer && browsing && (atRoot ? cats.length > 0 : here.length > 0))) && <table className={`docs ${explorer ? 'compact' : ''}`}>
         <caption className="note">{docs!.length >= 5000 ? 'Showing the newest 5,000. Choose a category to see the rest.' : `${explorer && browsing && !atRoot && here.length ? `${here.length} ${here.length === 1 ? 'folder' : 'folders'}, ` : ''}${sorted!.length} ${sorted!.length === 1 ? 'document' : 'documents'}`}</caption>
         <thead><tr>

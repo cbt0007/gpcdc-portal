@@ -161,3 +161,43 @@ app.http('folders-move', { methods: ['POST'], authLevel: 'anonymous', route: 'fo
   if (moved) await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.move', entity: 'folder', detail: { folders: moved, category_id: cat.id, parent_id: target } });
   return { moved, skipped };
 }) });
+
+// POST /api/folders/promote { ids }: move folders out to the main Documents screen. The main screen holds categories, so
+// each folder becomes its own category there, carrying everything inside it. It keeps the same access rules as the
+// category it came from, so nobody new can see the files; an Admin can change that under Admin, Categories. Admin only.
+app.http('folders-promote', { methods: ['POST'], authLevel: 'anonymous', route: 'folders/promote', handler: secured(async (req, user) => {
+  if (!isAdmin(user)) throw new HttpError(403, 'Only an Admin can move a folder to the main screen.');
+  const b = await readJson<{ ids?: unknown }>(req);
+  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 100);
+  if (!ids.length || ids.some(i => !UUID.test(i))) throw new HttpError(400, 'Choose the folders first.');
+  const all = await db().from('folders').select('id, category_id, parent_id, name').limit(5000);
+  if (all.error) throw all.error;
+  const cats = await db().from('categories').select('id, name, min_role, permission_key, team_only, retention_months, sort');
+  if (cats.error) throw cats.error;
+  const kids = (id: string): string[] => all.data.filter(f => f.parent_id === id).flatMap(f => [f.id, ...kids(f.id)]);
+  let moved = 0, sort = Math.max(0, ...cats.data.map(c => c.sort ?? 0)); const skipped: string[] = [];
+  for (const id of ids) {
+    const f = all.data.find(x => x.id === id);
+    if (!f) { skipped.push('A folder was not found.'); continue; }
+    const from = cats.data.find(c => c.id === f.category_id);
+    if (!from) { skipped.push(`${f.name}: its category was not found.`); continue; }
+    if (cats.data.some(c => c.name.toLowerCase() === f.name.toLowerCase())) { skipped.push(`${f.name}: the main screen already has one with that name. Rename the folder first.`); continue; }
+    const made = await db().from('categories').insert({ name: f.name, min_role: from.min_role, permission_key: from.permission_key, team_only: from.team_only, retention_months: from.retention_months, sort: ++sort }).select('id').single();
+    if (made.error) throw made.error;
+    const cat = made.data.id as string;
+    cats.data.push({ ...from, id: cat, name: f.name, sort });
+    const below = kids(id);
+    // Files straight inside the folder go to the top of the new category; folders inside it become its top folders.
+    const loose = await db().from('documents').update({ category_id: cat, folder_id: null }).eq('folder_id', id); if (loose.error) throw loose.error;
+    const top = await db().from('folders').update({ category_id: cat, parent_id: null }).eq('parent_id', id); if (top.error) throw top.error;
+    for (let i = 0; i < below.length; i += 100) {
+      const part = below.slice(i, i + 100);
+      const r = await db().from('folders').update({ category_id: cat }).in('id', part); if (r.error) throw r.error;
+      const d = await db().from('documents').update({ category_id: cat }).in('folder_id', part); if (d.error) throw d.error;
+    }
+    const gone = await db().from('folders').delete().eq('id', id); if (gone.error) throw gone.error;
+    await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.promote', entity: 'category', entity_id: cat, detail: { name: f.name, from: from.name } });
+    moved++;
+  }
+  return { moved, skipped };
+}) });
