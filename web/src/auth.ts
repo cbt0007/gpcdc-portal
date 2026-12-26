@@ -75,7 +75,14 @@ export async function getToken(): Promise<string> {
   await init();
   const account = msal!.getActiveAccount();
   if (!account) throw new Error('Not signed in');
-  try { return (await msal!.acquireTokenSilent({ scopes, account })).idToken; }
+  try {
+    // The cache can hand back an ID token that has already run out (it lasts an hour) while its access token is
+    // still good. The API checks the ID token, so ask Microsoft for a fresh one when it is close to the end.
+    let r = await msal!.acquireTokenSilent({ scopes, account });
+    const exp = Number((r.idTokenClaims as { exp?: number } | undefined)?.exp ?? 0);
+    if (exp * 1000 - Date.now() < 120_000) r = await msal!.acquireTokenSilent({ scopes, account, forceRefresh: true });
+    return r.idToken;
+  }
   catch (e) {
     if (e instanceof InteractionRequiredAuthError) { await msal!.acquireTokenRedirect({ scopes, account }); }
     throw e;
