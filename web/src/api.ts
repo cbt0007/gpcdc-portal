@@ -158,6 +158,7 @@ export const api = {
   notifyCategory: (id: string, message: string) => call<{ people: number; devices: number }>(`categories/${id}/notify`, { method: 'POST', body: JSON.stringify({ message }) }),
   admin: {
     users: () => call<{ users: AdminUser[] }>('manage/users'),
+    profileOptions: () => call<{ source: 'bamboohr' | 'portal'; problem: string | null; titles: string[]; departments: string[]; locations: string[] }>('manage/profile-options'),
     shortcuts: () => call<{ shortcuts: Shortcut[] }>('manage/shortcuts'),
     createShortcut: (c: Omit<Shortcut, 'id'>) => call<{ id: string }>('manage/shortcuts', { method: 'POST', body: JSON.stringify(c) }),
     updateShortcut: (id: string, c: Partial<Shortcut> & { move?: -1 | 1 }) => call<{ ok: true }>(`manage/shortcuts/${id}`, { method: 'PATCH', body: JSON.stringify(c) }),

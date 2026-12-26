@@ -87,7 +87,7 @@ app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', rout
       if (Object.keys(push).length) {
         let now: Awaited<ReturnType<typeof bamboo.updateJob>>;
         try { now = await bamboo.updateJob(was.bamboo_id, push); }
-        catch (e) { ctx.error(e); throw new HttpError(502, `Nothing was saved. ${e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR did not answer. Try again in a minute.'}`); }
+        catch (e) { ctx.error(e); throw new HttpError(502, `Nothing was saved. ${e instanceof bamboo.BambooError ? bamboo.reason(e) : `The portal could not reach BambooHR (${e instanceof Error ? e.message : 'no answer'}). Try again in a minute.`}`); }
         for (const [k, label] of [['title', 'title'], ['department', 'department'], ['location', 'location']] as const)
           if (job[k] !== undefined && now[k] !== job[k]) warnings.push(`BambooHR shows the ${label} as "${now[k] ?? 'blank'}", not what was entered. Check it in BambooHR.`);
         if (push.reportsTo !== undefined && now.supervisorId !== boss!.bamboo_id) warnings.push('BambooHR did not take the new manager. Set it in BambooHR so the next sync does not put the old one back.');
@@ -117,6 +117,27 @@ app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', rout
   }
   await log(user, 'user.update', 'user', id, { before: Object.fromEntries(Object.keys(change).map(k => [k, (was as any)[k]])), after: change });
   return { ok: true, warnings };
+}) });
+
+// GET /api/manage/profile-options: the official choices for title, department and location. They come from BambooHR's own lists;
+// if BambooHR cannot be asked, the values already on people's records are offered instead.
+let optionsCache: { at: number; value: unknown } | undefined;
+app.http('admin-profile-options', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/profile-options', handler: secured(async (_req, user, ctx) => {
+  admin(user);
+  if (optionsCache && Date.now() - optionsCache.at < 5 * 60_000) return optionsCache.value;
+  let value: { source: 'bamboohr' | 'portal'; problem: string | null } & bamboo.OfficialLists;
+  try {
+    if (!bamboo.ready()) throw new Error('not connected');
+    value = { source: 'bamboohr', problem: null, ...(await bamboo.officialLists()) };
+  } catch (e) {
+    ctx.warn(e);
+    const seen = await db().from('bamboo_people').select('title, department, location').limit(2000);
+    if (seen.error) throw seen.error;
+    const uniq = (k: 'title' | 'department' | 'location') => [...new Set(seen.data.map(r => r[k]).filter(Boolean) as string[])].sort();
+    value = { source: 'portal', problem: e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR could not be asked for its lists.', titles: uniq('title'), departments: uniq('department'), locations: uniq('location') };
+  }
+  if (value.source === 'bamboohr') optionsCache = { at: Date.now(), value };
+  return value;
 }) });
 
 // PUT /api/admin/users/{id}/permissions: set exactly which add-on permissions one person holds.

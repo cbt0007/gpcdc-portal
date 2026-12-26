@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AdminUser, api, ApiError } from '../api';
 
 /** An Admin's editor for one person's profile. Saving writes to BambooHR, the portal and Microsoft together. */
@@ -11,7 +11,20 @@ export default function PersonEditor({ person, people, onSaved }: { person: Admi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
-  const used = (k: 'title' | 'department' | 'location') => [...new Set(people.map(p => p[k]).filter(Boolean) as string[])].sort();
+  // The choices are BambooHR's own lists, so what is saved always matches a value BambooHR already has.
+  const [opts, setOpts] = useState<{ source: string; problem: string | null; titles: string[]; departments: string[]; locations: string[] } | null>(null);
+  useEffect(() => { api.admin.profileOptions().then(setOpts).catch(() => setOpts({ source: 'portal', problem: 'The choices could not be loaded.', titles: [], departments: [], locations: [] })); }, []);
+  const pick = (key: string, label: string, value: string, set: (v: string) => void, choices: string[]) => {
+    const all = value && !choices.includes(value) ? [value, ...choices] : choices;
+    return <>
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      <select id={`${id}-${key}`} value={value} disabled={!opts} onChange={e => set(e.target.value)}>
+        <option value="">Not set</option>
+        {all.map(v => <option key={v} value={v}>{v}</option>)}
+      </select>
+    </>;
+  };
+  const id = `pe-${person.id}`;
   const same = (a: string, b: string | null) => a.trim() === (b ?? '');
   const dirty = !same(title, person.title) || !same(department, person.department) || !same(location, person.location) || manager !== (person.manager_id ?? '') || !same(address, person.mailing_address);
 
@@ -27,16 +40,14 @@ export default function PersonEditor({ person, people, onSaved }: { person: Admi
     } catch (e) { setError(e instanceof ApiError ? e.message : 'That did not save. Check your connection and try again.'); }
     setBusy(false);
   };
-  const id = `pe-${person.id}`;
   return (
     <form className="form bare" onSubmit={save}>
       <b>Profile</b>
-      <label htmlFor={`${id}-t`}>Title</label><input id={`${id}-t`} list={`${id}-tl`} value={title} maxLength={120} onChange={e => setTitle(e.target.value)} />
-      <datalist id={`${id}-tl`}>{used('title').map(v => <option key={v} value={v} />)}</datalist>
-      <label htmlFor={`${id}-d`}>Department</label><input id={`${id}-d`} list={`${id}-dl`} value={department} maxLength={120} onChange={e => setDepartment(e.target.value)} />
-      <datalist id={`${id}-dl`}>{used('department').map(v => <option key={v} value={v} />)}</datalist>
-      <label htmlFor={`${id}-l`}>Location</label><input id={`${id}-l`} list={`${id}-ll`} value={location} maxLength={120} onChange={e => setLocation(e.target.value)} />
-      <datalist id={`${id}-ll`}>{used('location').map(v => <option key={v} value={v} />)}</datalist>
+      {pick('t', 'Title', title, setTitle, opts?.titles ?? [])}
+      {pick('d', 'Department', department, setDepartment, opts?.departments ?? [])}
+      {pick('l', 'Location', location, setLocation, opts?.locations ?? [])}
+      {opts && opts.source === 'bamboohr' && <small>The choices are BambooHR's own lists. To add one, add it in BambooHR (Settings, Employee Fields) and it shows here within five minutes.</small>}
+      {opts && opts.source !== 'bamboohr' && <small>BambooHR's lists could not be read{opts.problem ? ` (${opts.problem})` : ''}, so these are the values already on people's records.</small>}
       <label htmlFor={`${id}-m`}>Reports to (approves this person's requests)</label>
       <select id={`${id}-m`} value={manager} onChange={e => setManager(e.target.value)}>
         <option value="">Nobody</option>

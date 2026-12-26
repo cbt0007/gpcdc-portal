@@ -315,7 +315,7 @@ test('BambooHR: clock entries, the sync plan, and what is sent', async () => {
   assert.throws(() => b.clockEntries('17', '2026-12-03T09:00', '2026-12-03T08:00', 'n'), /after time in/);
   assert.throws(() => b.clockEntries('17', '2026-12-03T09:00', '2026-12-06T08:00', 'n'), /more than two days/);
   assert.throws(() => b.clockEntries('abc', '2026-12-03T08:00', '2026-12-03T09:00', 'n'), /could not be read/);
-  assert.match(b.reason(new b.BambooError(409, 'x')), /overlaps/); assert.match(b.reason(new b.BambooError(401, 'x')), /key/); assert.match(b.reason(new b.BambooError(503, 'x')), /did not answer/);
+  assert.match(b.reason(new b.BambooError(409, 'x')), /overlaps/); assert.match(b.reason(new b.BambooError(401, 'x')), /key/); assert.match(b.reason(new b.BambooError(503, 'x')), /error 503/);
 
   // BambooHR holds personal emails, so nothing is matched by email: only people an Admin has connected (bamboo_id) are synced.
   const P = (id: string, email: string, more = {}) => ({ id, email, active: true, bamboo_id: null, title: null, department: null, location: null, manager_id: null, ...more });
@@ -397,5 +397,5 @@ test('a BambooHR job change carries the current row forward and only replaces wh
   const b = jobRow(rows, { reportsTo: 'Ann Day', department: null }, '2026-03-01');   // second change the same day edits that row
   assert.equal(b.rowId, '2');
   assert.equal(b.body.reportsTo, 'Ann Day'); assert.equal(b.body.department, ''); assert.equal(b.body.jobTitle, 'Teacher');
-  assert.deepEqual(jobRow([], { location: 'STEM' }, '2026-12-26').body, { date: '2026-12-26', location: 'STEM', division: '', department: '', jobTitle: '', reportsTo: '' });
+  assert.deepEqual(jobRow([], { location: 'STEM' }, '2026-12-26').body, { date: '2026-12-26', location: 'STEM' });
 });

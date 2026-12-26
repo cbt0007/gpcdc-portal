@@ -63,7 +63,19 @@ export function reason(e: BambooError): string {
   if (e.status === 403) return 'The Portal Integration account in BambooHR is not allowed to do this. Check its access level.';
   if (e.status === 409) return 'BambooHR already has a clock entry that overlaps this one. Fix it in BambooHR, then choose "I entered it by hand".';
   if (e.status === 400) return `BambooHR would not take it: ${e.message}`;
-  return 'BambooHR did not answer. Try again in a minute.';
+  if (e.status === 404) return 'BambooHR could not find that person or that table. Run a sync under Admin, BambooHR and try again.';
+  return `BambooHR answered with error ${e.status}${e.message && e.message !== 'BambooHR refused the request.' ? `: ${e.message}` : ''}.`;
+}
+
+export interface OfficialLists { titles: string[]; departments: string[]; locations: string[] }
+/** The choices BambooHR itself offers for job title, department and location, so the portal only ever sends a value BambooHR already has. */
+export async function officialLists(): Promise<OfficialLists> {
+  const all = await call('/meta/lists');
+  const pick = (alias: string) => {
+    const f = (Array.isArray(all) ? all : []).find((l: any) => l?.alias === alias);
+    return [...new Set<string>((f?.options ?? []).filter((o: any) => String(o?.archived ?? 'no') !== 'yes').map((o: any) => String(o?.name ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  };
+  return { titles: pick('jobTitle'), departments: pick('department'), locations: pick('location') };
 }
 
 export interface PortalPerson { id: string; email: string; active: boolean; bamboo_id: string | null; title: string | null; department: string | null; location: string | null; manager_id: string | null }
@@ -120,6 +132,9 @@ export function jobRow(rows: JobRow[], change: JobChange, today: string): { rowI
   if (change.department !== undefined) body.department = change.department ?? '';
   if (change.location !== undefined) body.location = change.location ?? '';
   if (change.reportsTo !== undefined) body.reportsTo = change.reportsTo;
+  // A blank that was already blank is left out: BambooHR can refuse an empty value, and leaving it out changes nothing.
+  const cleared = new Set([change.title !== undefined && 'jobTitle', change.department !== undefined && 'department', change.location !== undefined && 'location', change.reportsTo !== undefined && 'reportsTo']);
+  for (const k of Object.keys(body)) if (body[k] === '' && !cleared.has(k)) delete body[k];
   return { rowId: current?.date === today && current.id != null ? String(current.id) : null, body };
 }
 
