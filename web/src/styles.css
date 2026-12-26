@@ -171,3 +171,5 @@ dl.line{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
   .splash img{width:360px}
 }
 @media (min-width:1500px){ .page{max-width:1320px} }
+.shortcuts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:4px 0 6px}
+.shortcuts .btn{text-align:center;text-decoration:none;min-height:52px;display:flex;align-items:center;justify-content:center}

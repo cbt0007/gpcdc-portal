@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
-import { api, Me } from '../api';
+import { AdminUser, api, Me } from '../api';
+import PersonEditor from './PersonEditor';
 import { PushState, pushState, turnPushOff, turnPushOn } from '../push';
 import { signOut } from '../auth';
 
 const ROLE: Record<string, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
 
-export default function Profile({ me }: { me: Me }) {
+export default function Profile({ me, onChange }: { me: Me; onChange?: () => void }) {
   const u = me.user;
+  const isAdmin = u.kind === 'staff' && u.role === 'admin';
+  const [people, setPeople] = useState<AdminUser[] | null>(null);
+  const [editing, setEditing] = useState(false);
+  const loadPeople = () => api.admin.users().then(r => setPeople(r.users)).catch(() => undefined);
+  useEffect(() => { if (isAdmin) loadPeople(); }, []);
+  const mine = people?.find(p => p.id === u.id);
   return (
     <>
       <h1>My profile</h1>
@@ -20,10 +27,15 @@ export default function Profile({ me }: { me: Me }) {
           <dt>Name</dt><dd>{u.display_name}</dd>
           <dt>Email</dt><dd>{u.email}</dd>
           <dt>Title</dt><dd>{u.title ?? 'Not set'}</dd>
+          <dt>Department</dt><dd>{u.department ?? 'Not set'}</dd>
           <dt>Location</dt><dd>{u.location ?? 'Not set'}</dd>
           <dt>Reports to</dt><dd>{u.manager_name ?? 'Not set'}</dd>
         </dl>
-        <p className="note">These come from BambooHR and Microsoft. Changes go through a profile change request.</p>
+        {isAdmin ? <>
+          {!editing && <div className="chips"><button className="btn sm alt" disabled={!mine} onClick={() => setEditing(true)}>Edit my profile</button></div>}
+          {editing && mine && <PersonEditor person={mine} people={people!} onSaved={() => { loadPeople(); onChange?.(); }} />}
+          <p className="note">As an Admin you can edit your own profile here, and anyone else's under Admin, People.</p>
+        </> : <p className="note">These are kept the same in BambooHR, Microsoft and the portal. To change one, send a profile change request under Requests.</p>}
       </div>
       <div className="card">
         <h2 className="first">In the portal</h2>

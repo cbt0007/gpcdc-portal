@@ -2,6 +2,8 @@ import { app } from '@azure/functions';
 import { HttpError, PortalUser } from '../lib/auth';
 import { db } from '../lib/db';
 import { readJson, secured } from '../lib/http';
+import * as bamboo from '../lib/bamboo';
+import * as graph from '../lib/graph';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES = ['viewer', 'submitter', 'manager', 'director', 'admin'];
@@ -17,48 +19,104 @@ const taken = (e: any, message: string) => e?.code === '23505' ? new HttpError(4
 // GET /api/admin/users: everyone with a portal account, their role and their add-on permissions.
 app.http('admin-users', { methods: ['GET'], authLevel: 'anonymous', route: 'manage/users', handler: secured(async (_req, user) => {
   admin(user);
-  const users = await db().from('users').select('id, kind, email, display_name, role, active, title, department, location, last_sign_in, manager_id').order('display_name');
+  const users = await db().from('users').select('id, kind, email, display_name, role, active, title, department, location, mailing_address, last_sign_in, manager_id, bamboo_id').order('display_name');
   const perms = await db().from('user_permissions').select('user_id, permission_key');
   if (users.error) throw users.error; if (perms.error) throw perms.error;
   return { users: users.data.map(u => ({ ...u, permissions: perms.data.filter(p => p.user_id === u.id).map(p => p.permission_key) })) };
 }) });
 
-// PATCH /api/admin/users/{id}: change a role, or switch an account on or off.
-app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/users/{id}', handler: secured(async (req, user) => {
+// PATCH /api/manage/users/{id}: change a person's role, switch the account on or off, or edit their profile
+// (title, department, location, who they report to, mailing address). A profile edit is written to BambooHR
+// first, then the portal, then Microsoft, so all three say the same thing. If BambooHR refuses, nothing is saved.
+app.http('admin-user-update', { methods: ['PATCH'], authLevel: 'anonymous', route: 'manage/users/{id}', handler: secured(async (req, user, ctx) => {
   admin(user);
   const id = idParam(req.params.id);
-  const b = await readJson<{ role?: string; active?: boolean; manager_id?: string | null }>(req);
-  const before = await db().from('users').select('kind, role, active, display_name, manager_id').eq('id', id).maybeSingle();
+  const b = await readJson<{ role?: string; active?: boolean; manager_id?: string | null; title?: string | null; department?: string | null; location?: string | null; mailing_address?: string | null }>(req);
+  const before = await db().from('users').select('kind, role, active, display_name, manager_id, title, department, location, mailing_address, bamboo_id, entra_oid').eq('id', id).maybeSingle();
   if (before.error) throw before.error;
   if (!before.data) throw new HttpError(404, 'That person was not found.');
+  const was = before.data;
   const change: Record<string, unknown> = {};
   if (b.role !== undefined) {
     if (!ROLES.includes(b.role)) throw new HttpError(400, 'Choose a role.');
-    if (before.data.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have a staff role. Give them add-on permissions.');
+    if (was.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have a staff role. Give them add-on permissions.');
     change.role = b.role;
   }
   if (b.active !== undefined) change.active = !!b.active;
-  if (b.manager_id !== undefined) {
-    // Who approves this person's requests. Set here until BambooHR is connected and fills it in.
-    if (before.data.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have a manager.');
+  const job: { title?: string | null; department?: string | null; location?: string | null } = {};
+  for (const k of ['title', 'department', 'location'] as const) {
+    if (b[k] === undefined) continue;
+    const v = text(b[k], 120) || null;
+    if (v !== was[k]) job[k] = v;
+  }
+  if (Object.keys(job).length && was.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have job details.');
+  Object.assign(change, job);
+  if (b.mailing_address !== undefined) { const v = text(b.mailing_address, 300) || null; if (v !== was.mailing_address) change.mailing_address = v; }
+  let boss: { id: string; display_name: string; bamboo_id: string | null; entra_oid: string | null } | null = null;
+  const managerChanged = b.manager_id !== undefined && b.manager_id !== was.manager_id;
+  if (managerChanged) {
+    if (was.kind === 'outside') throw new HttpError(400, 'Outside accounts do not have a manager.');
     if (b.manager_id !== null) {
-      const boss = await db().from('users').select('id, kind, active').eq('id', idParam(b.manager_id)).maybeSingle();
-      if (!boss.data || boss.data.kind !== 'staff' || !boss.data.active) throw new HttpError(400, 'Choose an active staff member as the manager.');
-      if (boss.data.id === id) throw new HttpError(400, 'A person cannot be their own manager.');
-      const loop = await db().rpc('manages', { p_boss: id, p_user: boss.data.id });
+      const found = await db().from('users').select('id, kind, active, display_name, bamboo_id, entra_oid').eq('id', idParam(b.manager_id as string)).maybeSingle();
+      if (!found.data || found.data.kind !== 'staff' || !found.data.active) throw new HttpError(400, 'Choose an active staff member as the manager.');
+      if (found.data.id === id) throw new HttpError(400, 'A person cannot be their own manager.');
+      const loop = await db().rpc('manages', { p_boss: id, p_user: found.data.id });
       if (loop.error) throw loop.error;
       if (loop.data) throw new HttpError(400, 'That would make a loop: this person is already above them.');
+      boss = found.data;
     }
     change.manager_id = b.manager_id;
   }
   if (!Object.keys(change).length) throw new HttpError(400, 'Nothing to change.');
+
+  const warnings: string[] = [];
+  const name = was.display_name;
+  const profileEdit = Object.keys(job).length > 0 || managerChanged;
+
+  // 1. BambooHR, before anything is saved.
+  if (profileEdit) {
+    if (!was.bamboo_id) warnings.push(`${name} is not connected to BambooHR, so BambooHR was not changed. Connect them under Admin, BambooHR.`);
+    else if (!bamboo.ready()) warnings.push('BambooHR is not connected to the portal, so BambooHR was not changed.');
+    else {
+      const push: bamboo.JobChange = { ...job };
+      if (managerChanged && boss?.bamboo_id) {
+        const b2 = await db().from('bamboo_people').select('name').eq('bamboo_id', boss.bamboo_id).maybeSingle();
+        push.reportsTo = b2.data?.name ?? boss.display_name;
+      } else if (managerChanged && boss) warnings.push(`${boss.display_name} is not connected to BambooHR, so BambooHR still shows the old manager and the next sync will put it back. Connect ${boss.display_name} first.`);
+      else if (managerChanged) warnings.push(`The manager was cleared in the portal. BambooHR still lists one, and the next sync will put it back unless it is cleared there too.`);
+      if (Object.keys(push).length) {
+        let now: Awaited<ReturnType<typeof bamboo.updateJob>>;
+        try { now = await bamboo.updateJob(was.bamboo_id, push); }
+        catch (e) { ctx.error(e); throw new HttpError(502, `Nothing was saved. ${e instanceof bamboo.BambooError ? bamboo.reason(e) : 'BambooHR did not answer. Try again in a minute.'}`); }
+        for (const [k, label] of [['title', 'title'], ['department', 'department'], ['location', 'location']] as const)
+          if (job[k] !== undefined && now[k] !== job[k]) warnings.push(`BambooHR shows the ${label} as "${now[k] ?? 'blank'}", not what was entered. Check it in BambooHR.`);
+        if (push.reportsTo !== undefined && now.supervisorId !== boss!.bamboo_id) warnings.push('BambooHR did not take the new manager. Set it in BambooHR so the next sync does not put the old one back.');
+        const saved: Record<string, unknown> = {};
+        if (job.title !== undefined) saved.title = now.title;
+        if (job.department !== undefined) saved.department = now.department;
+        if (job.location !== undefined) saved.location = now.location;
+        if (push.reportsTo !== undefined) saved.supervisor_bamboo_id = now.supervisorId;
+        if (Object.keys(saved).length) await db().from('bamboo_people').update(saved).eq('bamboo_id', was.bamboo_id);
+      }
+    }
+  }
+
+  // 2. The portal.
   const upd = await db().from('users').update(change).eq('id', id);
   if (upd.error) {
     if (upd.error.code === 'P0001') throw new HttpError(409, 'This is the only Admin. Make someone else an Admin first.');
     throw upd.error;
   }
-  await log(user, 'user.update', 'user', id, { before: { role: before.data.role, active: before.data.active, manager_id: before.data.manager_id }, after: change });
-  return { ok: true };
+
+  // 3. Microsoft.
+  if (profileEdit && was.entra_oid) {
+    try {
+      await graph.updateJob(was.entra_oid, job);
+      if (managerChanged && (boss === null || boss.entra_oid)) await graph.setManager(was.entra_oid, boss?.entra_oid ?? null);
+    } catch (e) { ctx.error(e); warnings.push('Saved in the portal, but Microsoft would not take the change. Set it in the Microsoft admin center.'); }
+  }
+  await log(user, 'user.update', 'user', id, { before: Object.fromEntries(Object.keys(change).map(k => [k, (was as any)[k]])), after: change });
+  return { ok: true, warnings };
 }) });
 
 // PUT /api/admin/users/{id}/permissions: set exactly which add-on permissions one person holds.

@@ -171,10 +171,22 @@ app.http('admin-bamboo', { methods: ['GET'], authLevel: 'anonymous', route: 'man
 }) });
 
 async function runSync(user: PortalUser, ctx: InvocationContext, emps: bamboo.Employee[]) {
-  const staff = got(await db().from('users').select('id, email, active, bamboo_id, title, department, location, manager_id').eq('kind', 'staff'));
+  const staff = got(await db().from('users').select('id, email, active, bamboo_id, title, department, location, manager_id, entra_oid').eq('kind', 'staff'));
   const plan = bamboo.planSync(staff, emps);
   let failed = 0;
-  for (const u of plan.updates) { const r = await db().from('users').update(u.change).eq('id', u.id); if (r.error) { failed++; ctx.error(r.error); } }
+  for (const u of plan.updates) {
+    const r = await db().from('users').update(u.change).eq('id', u.id);
+    if (r.error) { failed++; ctx.error(r.error); continue; }
+    // Keep the Microsoft account the same as BambooHR and the portal.
+    const oid = staff.find((s: any) => s.id === u.id)?.entra_oid as string | null;
+    if (!oid) continue;
+    try {
+      const c = u.change as { title?: string | null; department?: string | null; location?: string | null; manager_id?: string };
+      await graph.updateJob(oid, { title: c.title, department: c.department, location: c.location });
+      const bossOid = c.manager_id ? staff.find((s: any) => s.id === c.manager_id)?.entra_oid as string | null : null;
+      if (bossOid) await graph.setManager(oid, bossOid);
+    } catch (e) { ctx.warn(`Microsoft was not updated for ${u.id}: ${e instanceof Error ? e.message : e}`); }
+  }
   // The list of things for an Admin to look at is rebuilt each time, so fixed ones drop off by themselves.
   await db().from('sync_issues').update({ resolved_at: new Date().toISOString() }).is('resolved_at', null).in('kind', ['not_in_bamboohr', 'manager_not_in_portal', 'left_bamboohr', 'not_connected', 'gone_from_bamboohr', 'manager_not_connected']);
   if (plan.issues.length) got(await db().from('sync_issues').insert(plan.issues));

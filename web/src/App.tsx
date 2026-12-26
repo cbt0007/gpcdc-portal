@@ -27,6 +27,8 @@ export default function App() {
   useEffect(() => { if (importResult) history.replaceState(null, '', '/'); }, []);
   const [startRequest] = useState(() => new URLSearchParams(location.search).get('request') ?? '');   // from a notification
   const [tab, setTab] = useState<Tab>(startRequest ? 'requests' : startCategory || importResult ? 'documents' : 'home');
+  const [start, setStart] = useState('');   // a Home shortcut asking a page to open on a particular job
+  const go = (target: string) => { const [page, job] = target.split(':'); if (!['requests', 'documents', 'profile'].includes(page)) return; setStart(job ?? ''); setTab(page as Tab); window.scrollTo(0, 0); };
   const invite = new URLSearchParams(location.hash.slice(1)).get('invite');   // after the #, so the secret never reaches a server log
 
   useEffect(() => {
@@ -56,15 +58,15 @@ export default function App() {
         <div className="t"><b>{me.org.short_name}</b><span>{me.user.kind === 'outside' ? 'Portal' : 'Staff portal'}</span></div>
       </header>
       <main><div className="page">
-        {tab === 'home' && <Home me={me} />}
-        {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} />}
-        {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} />}
-        {tab === 'profile' && <Profile me={me} />}
+        {tab === 'home' && <Home me={me} go={go} />}
+        {tab === 'documents' && <Documents startCategory={startCategory} importResult={importResult} startUpload={start === 'upload'} />}
+        {tab === 'requests' && canRequest && <Requests me={me} startId={startRequest} startNew={start === 'new'} />}
+        {tab === 'profile' && <Profile me={me} onChange={() => api.me().then(setMe).catch(() => undefined)} />}
         {tab === 'admin' && isAdmin && <Admin me={me} onOrgChange={org => setMe(m => m && { ...m, org: { ...m.org, ...org } })} />}
       </div></main>
       <nav className="tabs" aria-label="Sections"><div>
         {TABS.filter(t => (t.key !== 'admin' || isAdmin) && (t.key !== 'requests' || canRequest)).map(t => (
-          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
+          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined} onClick={() => { setStart(''); setTab(t.key); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={t.icon} /></svg>{t.label}
           </button>
         ))}

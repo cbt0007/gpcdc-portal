@@ -11,7 +11,7 @@ const STATUS: Record<string, { text: string; cls: string }> = {
 const DID: Record<string, string> = { submitted: 'Sent', approved: 'Approved', rejected: 'Sent back', recorded: 'Recorded', reassigned: 'Reassigned', cancelled: 'Cancelled', failed: 'Problem' };
 type Box = 'waiting' | 'mine' | 'open';
 
-export default function Requests({ me, startId = '' }: { me: Me; startId?: string }) {
+export default function Requests({ me, startId = '', startNew = false }: { me: Me; startId?: string; startNew?: boolean }) {
   const staff = me.user.kind === 'staff';
   const seesAll = staff && (['manager', 'director', 'admin'].includes(me.user.role) || me.user.permissions.includes('executive_director'));
   const [box, setBox] = useState<Box>('waiting');
@@ -21,7 +21,7 @@ export default function Requests({ me, startId = '' }: { me: Me; startId?: strin
   const [openId, setOpenId] = useState(startId);
   const [processes, setProcesses] = useState<Process[] | null>(null);
   const [profile, setProfile] = useState<{ location: string | null }>({ location: null });
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(startNew);
   const [filling, setFilling] = useState<Process | null>(null);
   const [sent, setSent] = useState('');
 

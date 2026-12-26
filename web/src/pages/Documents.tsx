@@ -9,7 +9,7 @@ let nextKey = 1;
 type SortKey = 'created_at' | 'name' | 'category_name' | 'size_bytes' | 'uploaded_by_name';
 const COLUMNS: { key: SortKey; label: string }[] = [{ key: 'name', label: 'Name' }, { key: 'category_name', label: 'Category' }, { key: 'created_at', label: 'Added' }, { key: 'size_bytes', label: 'Size' }, { key: 'uploaded_by_name', label: 'Added by' }];
 
-export default function Documents({ startCategory = '', importResult = '' }: { startCategory?: string; importResult?: string }) {
+export default function Documents({ startCategory = '', importResult = '', startUpload = false }: { startCategory?: string; importResult?: string; startUpload?: boolean }) {
   const [showImport, setShowImport] = useState(!!importResult);
   const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState(startCategory);
@@ -17,7 +17,7 @@ export default function Documents({ startCategory = '', importResult = '' }: { s
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [error, setError] = useState('');
   const [opening, setOpening] = useState('');
-  const [showUpload, setShowUpload] = useState(false);
+  const [showUpload, setShowUpload] = useState(startUpload);
   const [target, setTarget] = useState('');
   const [tags, setTags] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);

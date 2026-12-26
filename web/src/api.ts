@@ -13,7 +13,8 @@ export interface Doc { id: string; name: string; category_id: string; category_n
   uploaded_by_name: string | null; created_at: string; expires_on: string | null }
 
 export interface AdminUser { id: string; kind: 'staff' | 'outside'; email: string; display_name: string; role: Role; active: boolean;
-  title: string | null; department: string | null; location: string | null; last_sign_in: string | null; manager_id: string | null; permissions: string[] }
+  title: string | null; department: string | null; location: string | null; mailing_address: string | null; bamboo_id: string | null; last_sign_in: string | null; manager_id: string | null; permissions: string[] }
+export interface Shortcut { id: string; label: string; kind: 'page' | 'link'; target: string; audience?: string }
 export interface Permission { key: string; name: string; description: string | null; built_in: boolean; roles: Role[] }
 export interface AdminCategory { id: string; name: string; min_role: Role; permission_key: string | null; team_only: boolean;
   retention_months: number | null; active: boolean; document_count: number }
@@ -137,6 +138,7 @@ export async function openDocument(doc: { id: string; name: string }): Promise<v
 
 export const api = {
   me: () => call<Me>('me'),
+  shortcuts: () => call<{ shortcuts: Shortcut[] }>('shortcuts'),
   announcements: () => call<{ announcements: Announcement[]; can_post: boolean }>('announcements'),
   postAnnouncement: (p: Record<string, unknown>) => call<{ id: string }>('announcements', { method: 'POST', body: JSON.stringify(p) }),
   acknowledge: (id: string) => call<{ ok: true }>(`announcements/${id}/ack`, { method: 'POST' }),
@@ -156,7 +158,11 @@ export const api = {
   notifyCategory: (id: string, message: string) => call<{ people: number; devices: number }>(`categories/${id}/notify`, { method: 'POST', body: JSON.stringify({ message }) }),
   admin: {
     users: () => call<{ users: AdminUser[] }>('manage/users'),
-    updateUser: (id: string, change: { role?: Role; active?: boolean; manager_id?: string | null }) => call<{ ok: true }>(`manage/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
+    shortcuts: () => call<{ shortcuts: Shortcut[] }>('manage/shortcuts'),
+    createShortcut: (c: Omit<Shortcut, 'id'>) => call<{ id: string }>('manage/shortcuts', { method: 'POST', body: JSON.stringify(c) }),
+    updateShortcut: (id: string, c: Partial<Shortcut> & { move?: -1 | 1 }) => call<{ ok: true }>(`manage/shortcuts/${id}`, { method: 'PATCH', body: JSON.stringify(c) }),
+    deleteShortcut: (id: string) => call<{ ok: true }>(`manage/shortcuts/${id}`, { method: 'DELETE' }),
+    updateUser: (id: string, change: { role?: Role; active?: boolean; manager_id?: string | null; title?: string; department?: string; location?: string; mailing_address?: string }) => call<{ ok: true; warnings?: string[] }>(`manage/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) }),
     setUserPermissions: (id: string, keys: string[]) => call<{ permissions: string[] }>(`manage/users/${id}/permissions`, { method: 'PUT', body: JSON.stringify({ keys }) }),
     permissions: () => call<{ permissions: Permission[] }>('manage/permissions'),
     createPermission: (name: string, description: string) => call<{ key: string }>('manage/permissions', { method: 'POST', body: JSON.stringify({ name, description }) }),

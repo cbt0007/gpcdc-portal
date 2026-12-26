@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, OrgSettings, Permission, Role, StepDef } from '../api';
+import { Activity, AdminCategory, AdminList, AdminProcess, AdminUser, api, ApiError, FormField, Me, OrgSettings, Permission, Role, Shortcut, StepDef } from '../api';
+import PersonEditor from './PersonEditor';
 import { applyBrand } from '../brand';
 
 const ROLES: Role[] = ['viewer', 'submitter', 'manager', 'director', 'admin'];
 const ROLE: Record<Role, string> = { viewer: 'Viewer', submitter: 'Submitter', manager: 'Manager', director: 'Director', admin: 'Admin' };
-const SECTIONS = ['People', 'Permissions', 'Categories', 'Lists', 'Forms', 'BambooHR', 'Storage', 'Settings', 'Activity'] as const;
+const SECTIONS = ['People', 'Org chart', 'Home buttons', 'Permissions', 'Categories', 'Lists', 'Forms', 'BambooHR', 'Storage', 'Settings', 'Activity'] as const;
 const msg = (e: unknown, fallback: string) => e instanceof ApiError ? e.message : fallback;
 const when = (s: string | null) => s ? new Date(s).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
 
@@ -28,6 +29,8 @@ export default function Admin({ me, onOrgChange }: { me: Me; onOrgChange?: (org:
         {SECTIONS.map(s => <button key={s} role="tab" aria-selected={section === s} className={`chip ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>{s}</button>)}
       </div>
       {section === 'People' && <People me={me} />}
+      {section === 'Org chart' && <OrgChart />}
+      {section === 'Home buttons' && <HomeButtons />}
       {section === 'Permissions' && <Permissions />}
       {section === 'Categories' && <Categories />}
       {section === 'Lists' && <Lists />}
@@ -52,7 +55,7 @@ function People({ me }: { me: Me }) {
 
   return (
     <>
-      <p className="note">People appear here after their first sign-in. Everyone starts as a Viewer. Name and title come from BambooHR and Microsoft and are not changed here. Set each person's manager here until BambooHR is connected; the manager is who approves their requests.</p>
+      <p className="note">People appear here after their first sign-in, or when an Admin connects them under BambooHR. Everyone starts as a Viewer. Choose Change to edit anyone's profile, your own included: the change is written to BambooHR, the portal and Microsoft together.</p>
       <Invites onChange={load} />
       <div className="form bare"><label htmlFor="a-q">Find a person</label><input id="a-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Name or email" /></div>
       {error && <p className="err" role="alert">{error}</p>}
@@ -72,11 +75,7 @@ function People({ me }: { me: Me }) {
                     <select id={`r-${u.id}`} value={u.role} disabled={busy} onChange={e => save(() => api.admin.updateUser(u.id, { role: e.target.value as Role }))}>
                       {ROLES.map(r => <option key={r} value={r}>{ROLE[r]}</option>)}
                     </select>
-                    <label htmlFor={`m-${u.id}`}>Manager (approves this person's requests)</label>
-                    <select id={`m-${u.id}`} value={u.manager_id ?? ''} disabled={busy} onChange={e => save(() => api.admin.updateUser(u.id, { manager_id: e.target.value || null }))}>
-                      <option value="">No manager on file</option>
-                      {users!.filter(x => x.kind === 'staff' && x.active && x.id !== u.id).map(x => <option key={x.id} value={x.id}>{x.display_name}</option>)}
-                    </select>
+                    <PersonEditor person={u} people={users!} onSaved={load} />
                   </>}
                   <b>Add-on permissions</b>
                   {perms.map(p => (
@@ -97,6 +96,105 @@ function People({ me }: { me: Me }) {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+/** Who reports to whom, drawn as a tree. Changing a line here changes BambooHR and Microsoft too. */
+function OrgChart() {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [notes, setNotes] = useState<string[]>([]);
+  const load = () => api.admin.users().then(r => setUsers(r.users)).catch(e => setError(msg(e, 'The org chart could not be loaded.')));
+  useEffect(() => { load(); }, []);
+  const staff = (users ?? []).filter(u => u.kind === 'staff' && u.active);
+  const ids = new Set(staff.map(u => u.id));
+  const under = (id: string | null) => staff.filter(u => (u.manager_id && ids.has(u.manager_id) ? u.manager_id : null) === id);
+  const below = (id: string): string[] => under(id).flatMap(u => [u.id, ...below(u.id)]);
+  const move = async (u: AdminUser, to: string) => {
+    setBusy(u.id); setError(''); setNotes([]);
+    try { const r = await api.admin.updateUser(u.id, { manager_id: to || null }); setNotes(r.warnings ?? []); }
+    catch (e) { setError(msg(e, 'That change did not save. Check your connection and try again.')); }
+    await load(); setBusy('');
+  };
+  const branch = (id: string | null, depth: number): JSX.Element[] => under(id).flatMap(u => {
+    const blocked = new Set([u.id, ...below(u.id)]);
+    return [
+      <div key={u.id} className="row" style={{ marginLeft: Math.min(depth, 6) * 20 }}>
+        <div className="m">
+          <b>{u.display_name}</b>
+          <small>{[u.title, u.department, under(u.id).length ? `${under(u.id).length} reporting` : null].filter(Boolean).join(' · ') || u.email}</small>
+          <div className="form bare">
+            <label htmlFor={`oc-${u.id}`}>Reports to</label>
+            <select id={`oc-${u.id}`} value={u.manager_id && ids.has(u.manager_id) ? u.manager_id : ''} disabled={!!busy} onChange={e => move(u, e.target.value)}>
+              <option value="">Nobody (top of the chart)</option>
+              {staff.filter(x => !blocked.has(x.id)).map(x => <option key={x.id} value={x.id}>{x.display_name}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>,
+      ...branch(u.id, depth + 1)];
+  });
+  return (
+    <>
+      <p className="note">Each person sits under the person they report to. Change "Reports to" to move someone; everyone under them moves too. The person someone reports to is who approves their requests. A change here is written to BambooHR and Microsoft as well.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {notes.map(n => <p key={n} className="note" role="status">{n}</p>)}
+      {users === null && !error && <p className="note">Loading…</p>}
+      {users !== null && staff.length === 0 && <div className="card note">No staff accounts yet.</div>}
+      <div className="list">{branch(null, 0)}</div>
+    </>
+  );
+}
+
+const PAGE_NAMES: Record<string, string> = { 'requests:new': 'Start a request', requests: 'Requests', 'documents:upload': 'Upload a document', documents: 'Documents', profile: 'My profile' };
+const SEEN_BY: Record<string, string> = { everyone: 'Everyone, including outside accounts', staff: 'All staff', manager: 'Managers and above', director: 'Directors and above', admin: 'Admins only' };
+
+/** The shortcut buttons on the Home page. */
+function HomeButtons() {
+  const [items, setItems] = useState<Shortcut[] | null>(null);
+  const load = () => api.admin.shortcuts().then(r => setItems(r.shortcuts)).catch(e => setError(msg(e, 'The buttons could not be loaded.')));
+  const { error, setError, busy, save } = useSaver(load);
+  useEffect(() => { load(); }, []);
+  const [label, setLabel] = useState(''); const [kind, setKind] = useState<'page' | 'link'>('link');
+  const [target, setTarget] = useState(''); const [audience, setAudience] = useState('staff');
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (await save(() => api.admin.createShortcut({ label, kind, target: kind === 'page' ? (target || 'requests:new') : target, audience }))) { setLabel(''); setTarget(''); }
+  };
+  return (
+    <>
+      <p className="note">These buttons sit at the top of the Home page, in this order. Each person only sees the ones meant for them. A button can open a page in the portal or any outside web address.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {items === null && !error && <p className="note">Loading…</p>}
+      {items?.length === 0 && <div className="card note">No buttons yet.</div>}
+      <div className="list">
+        {items?.map((s, i) => (
+          <div key={s.id} className="row">
+            <div className="m">
+              <b>{s.label}</b>
+              <small>{s.kind === 'page' ? `Opens ${PAGE_NAMES[s.target] ?? s.target}` : s.target} · {SEEN_BY[s.audience ?? 'staff']}</small>
+              <div className="chips">
+                <button className="btn sm alt" disabled={busy || i === 0} onClick={() => save(() => api.admin.updateShortcut(s.id, { move: -1 }))}>Move up</button>
+                <button className="btn sm alt" disabled={busy || i === items.length - 1} onClick={() => save(() => api.admin.updateShortcut(s.id, { move: 1 }))}>Move down</button>
+                <button className="btn sm alt" disabled={busy} onClick={() => save(() => api.admin.deleteShortcut(s.id))}>Remove</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <form className="card form" onSubmit={add}>
+        <h2 className="first">Add a button</h2>
+        <label htmlFor="hb-l">Name on the button</label><input id="hb-l" value={label} maxLength={40} onChange={e => setLabel(e.target.value)} required />
+        <label htmlFor="hb-k">What it opens</label>
+        <select id="hb-k" value={kind} onChange={e => { setKind(e.target.value as 'page' | 'link'); setTarget(''); }}><option value="link">A web address</option><option value="page">A page in the portal</option></select>
+        {kind === 'link' ? <><label htmlFor="hb-t">Web address</label><input id="hb-t" type="url" value={target} onChange={e => setTarget(e.target.value)} placeholder="https://" required /></>
+          : <><label htmlFor="hb-t">Page</label><select id="hb-t" value={target || 'requests:new'} onChange={e => setTarget(e.target.value)}>{Object.entries(PAGE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></>}
+        <label htmlFor="hb-a">Who sees it</label>
+        <select id="hb-a" value={audience} onChange={e => setAudience(e.target.value)}>{Object.entries(SEEN_BY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <div className="btns"><button className="btn" disabled={busy}>Add button</button></div>
+      </form>
     </>
   );
 }

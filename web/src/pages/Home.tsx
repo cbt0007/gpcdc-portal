@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Announcement, api, ApiError, Me, Notice } from '../api';
+import { Announcement, api, ApiError, Me, Notice, Shortcut } from '../api';
 
 const AUDIENCE: Record<string, string> = { everyone: 'Everyone', staff: 'Staff only', role_and_above: 'By role', permission: 'Group', program: 'Program' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-export default function Home({ me }: { me: Me }) {
+export default function Home({ me, go }: { me: Me; go: (target: string) => void }) {
+  const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
   const [items, setItems] = useState<Announcement[] | null>(null);
   const [canPost, setCanPost] = useState(false);
   const [error, setError] = useState('');
@@ -14,7 +15,7 @@ export default function Home({ me }: { me: Me }) {
 
   const load = () => api.announcements().then(r => { setItems(r.announcements); setCanPost(r.can_post); setError(''); })
     .catch(e => setError(e instanceof ApiError ? e.message : 'Announcements could not be loaded.'));
-  useEffect(() => { load(); loadNotices(); }, []);
+  useEffect(() => { load(); loadNotices(); api.shortcuts().then(r => setShortcuts(r.shortcuts)).catch(() => undefined); }, []);
 
   const ack = async (id: string) => {
     try { await api.acknowledge(id); setItems(list => list!.map(a => a.id === id ? { ...a, acknowledged: true } : a)); }
@@ -25,6 +26,11 @@ export default function Home({ me }: { me: Me }) {
     <>
       <h1>Hello, {me.user.display_name.split(' ')[0]}</h1>
       <p className="note">{[me.user.title, me.user.location].filter(Boolean).join(' · ') || me.user.email}</p>
+      {shortcuts.length > 0 && <nav className="shortcuts" aria-label="Shortcuts">
+        {shortcuts.map(s => s.kind === 'link'
+          ? <a key={s.id} className="btn alt" href={s.target} target="_blank" rel="noopener noreferrer">{s.label}</a>
+          : <button key={s.id} type="button" className="btn alt" onClick={() => go(s.target)}>{s.label}</button>)}
+      </nav>}
       <div className={`cols ${notices.length ? 'two' : ''}`}>
         <section className="h-main">
       <h2>Announcements</h2>

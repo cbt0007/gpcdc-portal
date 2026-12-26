@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as graph from '../src/lib/graph';
 import { chunkProblem, cleanFileName, cleanTags, disposition } from '../src/lib/uploads';
+import { jobRow } from '../src/lib/bamboo';
 
 const U = graph.CHUNK_UNIT, C = graph.CHUNK_SIZE;
 
@@ -383,4 +384,18 @@ test('temporary passwords meet Microsoft\'s rules and differ each time', async (
     seen.add(p);
   }
   assert.equal(seen.size, 200);
+});
+
+test('a BambooHR job change carries the current row forward and only replaces what changed', () => {
+  const rows = [
+    { id: 1, date: '2024-01-01', location: 'Center', division: 'CDC', department: 'Childcare', jobTitle: 'Aide', reportsTo: 'Pat Lee' },
+    { id: 2, date: '2026-03-01', location: 'Center', division: 'CDC', department: 'Childcare', jobTitle: 'Teacher', reportsTo: 'Pat Lee' },
+    { id: 3, date: '2027-06-01', location: 'STEM', division: 'CDC', department: 'STEM', jobTitle: 'Lead', reportsTo: 'Sam Roe' } ];   // scheduled, not current yet
+  const a = jobRow(rows, { title: 'Lead Teacher' }, '2026-12-26');
+  assert.equal(a.rowId, null);
+  assert.deepEqual(a.body, { date: '2026-12-26', location: 'Center', division: 'CDC', department: 'Childcare', jobTitle: 'Lead Teacher', reportsTo: 'Pat Lee' });
+  const b = jobRow(rows, { reportsTo: 'Ann Day', department: null }, '2026-03-01');   // second change the same day edits that row
+  assert.equal(b.rowId, '2');
+  assert.equal(b.body.reportsTo, 'Ann Day'); assert.equal(b.body.department, ''); assert.equal(b.body.jobTitle, 'Teacher');
+  assert.deepEqual(jobRow([], { location: 'STEM' }, '2026-12-26').body, { date: '2026-12-26', location: 'STEM', division: '', department: '', jobTitle: '', reportsTo: '' });
 });

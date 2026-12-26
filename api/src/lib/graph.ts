@@ -193,3 +193,18 @@ export async function removeLicenses(oid: string): Promise<number> {
   if (ids.length) await call(`${GRAPH}/users/${oid}/assignLicense`, { method: 'POST', headers: json, body: JSON.stringify({ addLicenses: [], removeLicenses: ids }) });
   return ids.length;
 }
+
+/** Keeps the Microsoft account's job details the same as the portal's. Only the fields given are changed. */
+export async function updateJob(oid: string, c: { title?: string | null; department?: string | null; location?: string | null }): Promise<void> {
+  const body: Record<string, string | null> = {};
+  if (c.title !== undefined) body.jobTitle = c.title;
+  if (c.department !== undefined) body.department = c.department;
+  if (c.location !== undefined) body.officeLocation = c.location;
+  if (Object.keys(body).length) await call(`${GRAPH}/users/${oid}`, { method: 'PATCH', headers: json, body: JSON.stringify(body) });
+}
+
+/** Sets, or with null clears, who the person reports to in Microsoft. */
+export async function setManager(oid: string, managerOid: string | null): Promise<void> {
+  if (managerOid) await call(`${GRAPH}/users/${oid}/manager/$ref`, { method: 'PUT', headers: json, body: JSON.stringify({ '@odata.id': `${GRAPH}/users/${managerOid}` }) });
+  else await call(`${GRAPH}/users/${oid}/manager/$ref`, { method: 'DELETE' });
+}

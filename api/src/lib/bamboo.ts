@@ -11,8 +11,8 @@ const base = () => {
   return `https://${sub}.bamboohr.com/api/v1`;
 };
 
-async function call(path: string, body: unknown): Promise<any> {
-  const res = await fetch(`${base()}${path}`, { method: 'POST', body: JSON.stringify(body),
+async function call(path: string, body?: unknown): Promise<any> {
+  const res = await fetch(`${base()}${path}`, { method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
     headers: { Authorization: `Basic ${Buffer.from(`${process.env.BAMBOOHR_API_KEY}:x`).toString('base64')}`, 'Content-Type': 'application/json', Accept: 'application/json' } });
   const text = await res.text();
   let json: any = {}; try { json = text ? JSON.parse(text) : {}; } catch { /* BambooHR sometimes answers in plain text */ }
@@ -103,4 +103,34 @@ export function suggestedAddress(p: { firstName?: string | null; middleName?: st
   const num = String(p.employeeNumber ?? '').replace(/\D/g, '');
   if (!letters[0] || !letters[2] || !num || !domain) return null;
   return `${letters.join('')}${num.padStart(4, '0')}@${domain}`;
+}
+
+export interface JobChange { title?: string | null; department?: string | null; location?: string | null; reportsTo?: string }
+export interface JobRow { id?: string | number; date?: string; location?: string | null; division?: string | null; department?: string | null; jobTitle?: string | null; reportsTo?: string | null }
+
+/**
+ * BambooHR keeps job details as a dated history. A change is a new row dated today that carries the
+ * current row forward with the changed fields replaced; a second change on the same day edits that row.
+ */
+export function jobRow(rows: JobRow[], change: JobChange, today: string): { rowId: string | null; body: Record<string, string> } {
+  const current = rows.filter(r => r.date && r.date <= today).sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
+  const keep = (v: unknown) => str(v) ?? '';
+  const body: Record<string, string> = { date: today, location: keep(current?.location), division: keep(current?.division), department: keep(current?.department), jobTitle: keep(current?.jobTitle), reportsTo: keep(current?.reportsTo) };
+  if (change.title !== undefined) body.jobTitle = change.title ?? '';
+  if (change.department !== undefined) body.department = change.department ?? '';
+  if (change.location !== undefined) body.location = change.location ?? '';
+  if (change.reportsTo !== undefined) body.reportsTo = change.reportsTo;
+  return { rowId: current?.date === today && current.id != null ? String(current.id) : null, body };
+}
+
+const empId = (id: string) => { if (!/^\d{1,12}$/.test(id)) throw new BambooError(400, 'That BambooHR employee number could not be read.'); return id; };
+
+/** Writes a job change to BambooHR, then reads the person back so the caller can see what BambooHR now holds. */
+export async function updateJob(bambooId: string, change: JobChange, today = new Date().toISOString().slice(0, 10)): Promise<{ title: string | null; department: string | null; location: string | null; supervisorId: string | null }> {
+  const id = empId(bambooId);
+  const rows = await call(`/employees/${id}/tables/jobInfo`);
+  const { rowId, body } = jobRow(Array.isArray(rows) ? rows : [], change, today);
+  await call(`/employees/${id}/tables/jobInfo${rowId ? `/${rowId}` : ''}`, body);
+  const now = await call(`/employees/${id}?fields=jobTitle,department,location,supervisorEId`);
+  return { title: str(now?.jobTitle), department: str(now?.department), location: str(now?.location), supervisorId: str(now?.supervisorEId) };
 }
