@@ -112,3 +112,52 @@ app.http('documents-organize', { methods: ['POST'], authLevel: 'anonymous', rout
   await db().from('audit_log').insert({ actor_id: user.id, action: 'document.organize', entity: 'category', entity_id: cat, detail: { filed, folders: byFolder.size, left } });
   return { filed, folders: byFolder.size, left };
 }) });
+
+// POST /api/folders/move { ids, category_id, parent_id }: move whole folders, with everything inside them, into another
+// folder or to the top of a category. An Admin can move any folder anywhere; the person who made a folder can move it
+// within its category. Moving to another category changes who can see the files, so only an Admin can do that.
+app.http('folders-move', { methods: ['POST'], authLevel: 'anonymous', route: 'folders/move', handler: secured(async (req, user) => {
+  const b = await readJson<{ ids?: unknown; category_id?: string; parent_id?: string | null }>(req);
+  const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].slice(0, 500);
+  if (!ids.length || ids.some(i => !UUID.test(i))) throw new HttpError(400, 'Choose the folders first.');
+  const cats = await categories(user);
+  const cat = cats.find(c => c.id === b.category_id);
+  if (!cat) throw new HttpError(400, 'Choose where to move them.');
+  const target = b.parent_id ? idParam(b.parent_id) : null;
+  const all = await db().from('folders').select('id, category_id, parent_id, name, created_by').in('category_id', cats.map(c => c.id)).limit(5000);
+  if (all.error) throw all.error;
+  const byId = new Map(all.data.map(f => [f.id, f]));
+  if (target && byId.get(target)?.category_id !== cat.id) throw new HttpError(400, 'That folder is not in that category.');
+  const kids = (id: string): string[] => all.data.filter(f => f.parent_id === id).flatMap(f => [f.id, ...kids(f.id)]);
+  const height = (id: string): number => 1 + Math.max(0, ...all.data.filter(f => f.parent_id === id).map(f => height(f.id)));
+  let depth = 0; for (let at = target; at; at = byId.get(at)?.parent_id ?? null) depth++;
+  const picked = new Set(ids);
+  let moved = 0; const skipped: string[] = [];
+  for (const id of ids) {
+    const f = byId.get(id);
+    if (!f) { skipped.push('A folder was not found.'); continue; }
+    // A folder chosen together with a folder it sits inside travels with that one.
+    let under = false; for (let at = f.parent_id; at; at = byId.get(at)?.parent_id ?? null) if (picked.has(at)) under = true;
+    if (under) continue;
+    const crossing = f.category_id !== cat.id;
+    if (!(isAdmin(user) || (f.created_by === user.id && !crossing))) { skipped.push(`${f.name}: only an Admin can move a folder someone else made, or move one to another category.`); continue; }
+    const subtree = kids(id);
+    if (target === id || (target && subtree.includes(target))) { skipped.push(`${f.name}: a folder cannot go inside itself.`); continue; }
+    if (!crossing && (f.parent_id ?? null) === target) continue;                       // already there
+    if (depth + height(id) > 8) { skipped.push(`${f.name}: that would be more than eight folders deep.`); continue; }
+    const u = await db().from('folders').update({ parent_id: target, category_id: cat.id }).eq('id', id);
+    if (u.error) { if (u.error.code === '23505') { skipped.push(`${f.name}: there is already a folder with that name there.`); continue; } throw u.error; }
+    if (crossing) {
+      const tree = [id, ...subtree];
+      for (let i = 0; i < tree.length; i += 100) {
+        const part = tree.slice(i, i + 100);
+        if (i > 0 || part.length > 1) { const r = await db().from('folders').update({ category_id: cat.id }).in('id', part.filter(x => x !== id)); if (r.error) throw r.error; }
+        const d = await db().from('documents').update({ category_id: cat.id }).in('folder_id', part); if (d.error) throw d.error;
+      }
+    }
+    f.parent_id = target; f.category_id = cat.id;
+    moved++;
+  }
+  if (moved) await db().from('audit_log').insert({ actor_id: user.id, action: 'folder.move', entity: 'folder', detail: { folders: moved, category_id: cat.id, parent_id: target } });
+  return { moved, skipped };
+}) });

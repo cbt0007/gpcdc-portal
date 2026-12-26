@@ -14,6 +14,7 @@ const DOC_FIELDS: Field<Doc>[] = [
   { key: 'created_at', label: 'Added', kind: 'date', get: d => d.created_at, filter: true, group: true },
   { key: 'size_bytes', label: 'Size', kind: 'number', aliases: ['size'], get: d => d.size_bytes },
 ];
+const counts = (dirs: number, files: number) => `${dirs ? `${dirs} ${dirs === 1 ? 'folder' : 'folders'} · ` : ''}${files} ${files === 1 ? 'file' : 'files'}`;
 const size = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
 let nextKey = 1;
 type SortKey = 'created_at' | 'name' | 'category_name' | 'size_bytes' | 'uploaded_by_name';
@@ -54,6 +55,8 @@ export default function Documents({ startCategory = '', importResult = '', start
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState('');
+  const [pickedFolders, setPickedFolders] = useState<Set<string>>(new Set());
+  const tickFolder = (id: string, on: boolean) => setPickedFolders(p => { const n = new Set(p); on ? n.add(id) : n.delete(id); return n; });
   const loadFolders = () => api.folders().then(r => setFolders(r.folders)).catch(() => undefined);
   useEffect(() => { loadFolders(); }, []);
   const byId = new Map(folders.map(f => [f.id, f]));
@@ -93,9 +96,12 @@ export default function Documents({ startCategory = '', importResult = '', start
   async function bulkMove() {
     const [c, f] = moveTo.split('|'); if (!c) return;
     setBulkBusy(true); setBulkNote(''); setError('');
-    try { const r = await api.moveDocuments([...picked], c, f || null);
-      setBulkNote(`${r.moved} moved${r.skipped ? `, ${r.skipped} skipped (only an Admin can move files someone else added, or move between categories)` : ''}.`); setPicked(new Set()); await loadDocs(); loadCats(); }
-    catch (e) { setError(e instanceof ApiError ? e.message : 'The files did not move. Try again.'); }
+    try {
+      const notes: string[] = [];
+      if (pickedFolders.size) { const r = await api.moveFolders([...pickedFolders], c, f || null); notes.push(`${r.moved} ${r.moved === 1 ? 'folder' : 'folders'} moved${r.skipped.length ? `. Not moved: ${r.skipped.join(' ')}` : ''}`); }
+      if (picked.size) { const r = await api.moveDocuments([...picked], c, f || null); notes.push(`${r.moved} ${r.moved === 1 ? 'file' : 'files'} moved${r.skipped ? `, ${r.skipped} skipped (only an Admin can move files someone else added, or move between categories)` : ''}`); }
+      setBulkNote(notes.join('. ') + '.'); setPicked(new Set()); setPickedFolders(new Set()); await loadFolders(); await loadDocs(); loadCats();
+    } catch (e) { setError(e instanceof ApiError ? e.message : 'The move did not finish. Try again.'); }
     setBulkBusy(false);
   }
   async function bulkDelete() {
@@ -117,7 +123,7 @@ export default function Documents({ startCategory = '', importResult = '', start
     .catch(e => setError(e instanceof ApiError ? e.message : 'Documents could not be loaded.'));
 
   useEffect(() => { loadCats(); }, []);
-  useEffect(() => { setPicked(new Set()); setFolder(''); loadDocs(); }, [cat]);
+  useEffect(() => { setPicked(new Set()); setPickedFolders(new Set()); setFolder(''); loadDocs(); }, [cat]);
 
   const patch = (key: number, change: Partial<Job>) => setJobs(js => js.map(j => j.key === key ? { ...j, ...change } : j));
 
@@ -248,19 +254,23 @@ export default function Documents({ startCategory = '', importResult = '', start
           {trail(folder).map(f => <span key={f.id}> › <button className="link" onClick={() => setFolder(f.id)}>{f.name}</button></span>)}
         </nav>
         <div className="folder-grid">
-          {here.map(f => <button key={f.id} className="folder" onClick={() => { setFolder(f.id); setPicked(new Set()); }}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-            <span><b>{f.name}</b><small>{countIn(f.id)} {countIn(f.id) === 1 ? 'file' : 'files'}</small></span>
-          </button>)}
+          {!atRoot && here.map(f => <div key={f.id} className={`folder-item ${pickedFolders.has(f.id) ? 'on' : ''}`}>
+            {f.mine && <input type="checkbox" aria-label={`Select folder ${f.name}`} checked={pickedFolders.has(f.id)} onChange={e => tickFolder(f.id, e.target.checked)} />}
+            <button className="folder" onClick={() => { setFolder(f.id); setPicked(new Set()); setPickedFolders(new Set()); }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+              <span><b>{f.name}</b><small>{counts(folders.filter(x => x.parent_id === f.id).length, countIn(f.id))}</small></span>
+            </button>
+          </div>)}
           {atRoot && cats.map(c => <button key={c.id} className="folder" onClick={() => setCat(c.id)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-            <span><b>{c.name}</b><small>{c.document_count} {c.document_count === 1 ? 'file' : 'files'}</small></span>
+            <span><b>{c.name}</b><small>{counts(folders.filter(x => x.category_id === c.id && !x.parent_id).length, c.document_count)}</small></span>
           </button>)}
           {!atRoot && here.length === 0 && <p className="note">No folders inside this one.</p>}
         </div>
         <div className="finder-top">
           {newFolder === null && renaming === null && <>
             {!atRoot && (canDelete || cats.find(c => c.id === cat)?.can_upload) && <button className="btn sm alt" onClick={() => setNewFolder('')}>New folder</button>}
+            {!atRoot && here.some(f => f.mine) && <button className="link" onClick={() => setPickedFolders(here.every(f => !f.mine || pickedFolders.has(f.id)) ? new Set() : new Set(here.filter(f => f.mine).map(f => f.id)))}>{here.every(f => !f.mine || pickedFolders.has(f.id)) ? 'Clear folder selection' : `Select all ${here.filter(f => f.mine).length} folders here`}</button>}
             {!atRoot && canDelete && !folder && (inView?.length ?? 0) > 0 && <button className="btn sm alt" disabled={organizing} title="Files from a Google Drive folder go into the same folders here. Other files are split by the date in their name, or the date they were made."
               onClick={async () => { setOrganizing(true); setError(''); setBulkNote('');
                 try { const r = await api.organizeDocuments(cat); setBulkNote(`${r.filed} filed into ${r.folders} ${r.folders === 1 ? 'folder' : 'folders'}${r.left ? `; ${r.left} had no folder or date to go by and stayed here` : ''}.`); await loadFolders(); await loadDocs(); }
@@ -297,20 +307,20 @@ export default function Documents({ startCategory = '', importResult = '', start
       {!atRoot && docs?.length === 0 && <div className="card note">{cat ? 'Nothing matches. Clear the search or choose All.' : uploadable.length ? 'No documents here yet. Use Upload files to add the first one.' : 'No documents here yet.'}</div>}
       {!atRoot && docs !== null && docs.length > 0 && sorted?.length === 0 && <div className="card note">{browsing ? (here.length ? 'No loose files here. Open a folder above.' : 'No files in this folder.') : 'Nothing matches. Change the search or the filters, or choose Clear.'}</div>}
       {bulkNote && <p className="note" role="status">{bulkNote}</p>}
-      {picked.size > 0 && <div className="card bulk">
-        <b>{picked.size} selected</b>
+      {(picked.size > 0 || pickedFolders.size > 0) && <div className="card bulk">
+        <b>{[picked.size ? `${picked.size} ${picked.size === 1 ? 'file' : 'files'}` : '', pickedFolders.size ? `${pickedFolders.size} ${pickedFolders.size === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' and ')} selected</b>
         <div className="finder-top">
           <label className="sr" htmlFor="bulk-tag">Tags, separated by commas</label>
           <input id="bulk-tag" value={tagText} onChange={e => setTagText(e.target.value)} placeholder="Tags, separated by commas" />
-          <button className="btn sm" disabled={bulkBusy || !bulkTagList().length} onClick={() => bulkTags('add')}>Add tags</button>
-          <button className="btn sm alt" disabled={bulkBusy || !bulkTagList().length} onClick={() => bulkTags('remove')}>Remove tags</button>
+          <button className="btn sm" disabled={bulkBusy || !picked.size || !bulkTagList().length} onClick={() => bulkTags('add')}>Add tags</button>
+          <button className="btn sm alt" disabled={bulkBusy || !picked.size || !bulkTagList().length} onClick={() => bulkTags('remove')}>Remove tags</button>
           {canDelete && (bulkSure
             ? <><button className="btn sm" disabled={bulkBusy} onClick={bulkDelete}>{bulkBusy ? 'Deleting…' : `Yes, delete ${picked.size}`}</button><button className="btn sm alt" disabled={bulkBusy} onClick={() => setBulkSure(false)}>Cancel</button></>
-            : <button className="btn sm alt" disabled={bulkBusy} onClick={() => setBulkSure(true)}>Delete selected</button>)}
+            : <button className="btn sm alt" disabled={bulkBusy || !picked.size} onClick={() => setBulkSure(true)}>Delete selected files</button>)}
           <label className="sr" htmlFor="bulk-move">Move to</label>
           <select id="bulk-move" value={moveTo} onChange={e => setMoveTo(e.target.value)}><option value="">Move to…</option>{places.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
           <button className="btn sm alt" disabled={bulkBusy || !moveTo} onClick={bulkMove}>Move</button>
-          <button className="link" onClick={() => { setPicked(new Set()); setBulkSure(false); }}>Clear selection</button>
+          <button className="link" onClick={() => { setPicked(new Set()); setPickedFolders(new Set()); setBulkSure(false); }}>Clear selection</button>
         </div>
       </div>}
       {sorted && sorted.length > 0 && <table className="docs">

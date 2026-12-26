@@ -149,6 +149,7 @@ export const api = {
   renameFolder: (id: string, name: string) => call<{ ok: true }>(`folders/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteFolder: (id: string) => call<{ ok: true }>(`folders/${id}`, { method: 'DELETE' }),
   organizeDocuments: (category_id: string) => call<{ filed: number; folders: number; left: number }>('manage/documents/organize', { method: 'POST', body: JSON.stringify({ category_id }) }),
+  moveFolders: (ids: string[], category_id: string, parent_id: string | null) => call<{ moved: number; skipped: string[] }>('folders/move', { method: 'POST', body: JSON.stringify({ ids, category_id, parent_id }) }),
   moveDocuments: (ids: string[], category_id: string, folder_id: string | null) => call<{ moved: number; skipped: number }>('documents/move', { method: 'POST', body: JSON.stringify({ ids, category_id, folder_id }) }),
   tagDocuments: (ids: string[], add: string[], remove: string[]) => call<{ changed: number; skipped: number }>('documents/tags', { method: 'POST', body: JSON.stringify({ ids, add, remove }) }),
   deleteDocument: (id: string) => call<{ ok: true }>(`documents/${id}`, { method: 'DELETE' }),
