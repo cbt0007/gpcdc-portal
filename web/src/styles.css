@@ -299,3 +299,34 @@ h2{font-size:11.5px;margin-top:4px}
 /* People who ask their device for less transparency, or a browser that cannot blur, get solid panels. */
 @media (prefers-reduced-transparency:reduce){ :root{--glass:#fff;--glass-strong:#fff;--blur:none} }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){ :root{--glass:rgba(255,255,255,.92);--glass-strong:#fff} }
+
+/* ---- More color: a brighter mesh backdrop, a lit side menu, and shortcut tiles in the brand gradient ---- */
+:root{--grad:linear-gradient(135deg,color-mix(in srgb,var(--plum) 82%,#ff4fa3) 0%,var(--plum) 45%,color-mix(in srgb,var(--plum) 35%,var(--navy)) 100%)}
+body{background:
+  radial-gradient(1100px 720px at 6% -12%,color-mix(in srgb,var(--plum) 42%,transparent),transparent 62%),
+  radial-gradient(900px 640px at 104% 4%,color-mix(in srgb,var(--navy) 34%,transparent),transparent 60%),
+  radial-gradient(760px 520px at 78% 108%,color-mix(in srgb,var(--plum) 30%,transparent),transparent 62%),
+  radial-gradient(620px 460px at 22% 96%,color-mix(in srgb,#4f7dff 20%,transparent),transparent 62%),
+  linear-gradient(135deg,#f4eef8,#e8ecf8);background-attachment:fixed}
+.btn:not(.alt):not(.light){background:var(--grad)}
+.chip.on{background:var(--grad)}
+.shortcuts .btn{background:var(--grad);color:#fff;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 6px 18px color-mix(in srgb,var(--plum) 32%,transparent),inset 0 1px 0 rgba(255,255,255,.28);position:relative;overflow:hidden}
+.shortcuts .btn::after{content:'';position:absolute;inset:0;background:radial-gradient(120px 60px at 20% 0%,rgba(255,255,255,.28),transparent 70%);pointer-events:none}
+.shortcuts .btn:hover:not(:disabled){background:var(--grad);transform:translateY(-1px);box-shadow:0 10px 24px color-mix(in srgb,var(--plum) 40%,transparent),inset 0 1px 0 rgba(255,255,255,.28)}
+.org-box{border-top:0;position:relative;overflow:hidden}
+.org-box::before{content:'';display:block;height:4px;background:var(--grad)}
+.ann{border-left:0;position:relative;overflow:hidden;padding-left:16px}
+.ann::before{content:'';position:absolute;inset:0 auto 0 0;width:4px;background:var(--grad)}
+.bar{background:var(--grad)}
+h1{background:linear-gradient(90deg,var(--navy),color-mix(in srgb,var(--plum) 85%,var(--navy)));-webkit-background-clip:text;background-clip:text;color:transparent}
+@media (min-width:960px){
+  .app{grid-template-columns:236px minmax(0,1fr)}
+  .app::before{width:216px;background:
+    radial-gradient(260px 180px at 10% 0%,rgba(255,255,255,.26),transparent 70%),
+    radial-gradient(240px 260px at 110% 55%,color-mix(in srgb,#ff4fa3 38%,transparent),transparent 70%),
+    radial-gradient(300px 260px at 0% 105%,color-mix(in srgb,#4f7dff 40%,transparent),transparent 70%),
+    linear-gradient(170deg,color-mix(in srgb,var(--plum) 90%,white),var(--plum) 38%,color-mix(in srgb,var(--plum) 40%,var(--navy)))}
+  .bar{background:none}
+  .bar .t b{font-size:15px;white-space:nowrap}
+  .tabs .who span{font-size:11px;overflow-wrap:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
